@@ -169,7 +169,9 @@ function stripUndefinedDeep<T>(value: T): T {
       .filter((v) => v !== undefined)
       .map((v) => stripUndefinedDeep(v)) as unknown as T;
   }
-  if (value !== null && typeof value === 'object' && !(value instanceof Date)) {
+  // Only plain objects are rebuilt. Copying a Firestore sentinel such as serverTimestamp() would turn it into
+  // an ordinary map, which the security rules reject.
+  if (value !== null && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(value as Record<string, any>)) {
       if (v !== undefined) {
@@ -1251,6 +1253,19 @@ function mergeByLatestId(lists: any[][]): any[] {
   return Array.from(map.values());
 }
 
+/** handleFirestoreError throws JSON for the log; people get a sentence instead. */
+function cloudErrorText(error: any): string {
+  const message = error?.message || String(error);
+  try {
+    const { error: reason, path } = JSON.parse(message);
+    return /permission/i.test(reason)
+      ? `Firebase hat "${path}" abgelehnt. Prüfe, ob die aktuelle firestore.rules eingespielt ist.`
+      : `"${path}": ${reason}`;
+  } catch {
+    return message;
+  }
+}
+
 export async function syncAllLocalToCloud(
   snapshot?: LocalCustomSnapshot
 ): Promise<CloudSyncReport> {
@@ -1360,7 +1375,7 @@ export async function syncAllLocalToCloud(
         await saveMapToCloud(m, true);
         report.counts.maps += 1;
       } catch (e: any) {
-        report.warnings.push(`Map ${m?.name || m?.id}: ${e?.message || e}`);
+        report.warnings.push(`Map ${m?.name || m?.id}: ${cloudErrorText(e)}`);
       }
     }
 
@@ -1380,7 +1395,7 @@ export async function syncAllLocalToCloud(
         await saveWeaponToCloud(w, true);
         report.counts.weapons += 1;
       } catch (e: any) {
-        report.warnings.push(`Waffe ${w?.name || w?.id}: ${e?.message || e}`);
+        report.warnings.push(`Waffe ${w?.name || w?.id}: ${cloudErrorText(e)}`);
       }
     }
 
@@ -1395,7 +1410,7 @@ export async function syncAllLocalToCloud(
         await saveVehicleToCloud(v, true);
         report.counts.vehicles += 1;
       } catch (e: any) {
-        report.warnings.push(`Fahrzeug ${v?.name || v?.id}: ${e?.message || e}`);
+        report.warnings.push(`Fahrzeug ${v?.name || v?.id}: ${cloudErrorText(e)}`);
       }
     }
 
@@ -1408,7 +1423,7 @@ export async function syncAllLocalToCloud(
         await saveAttachmentToCloud(att, true);
         report.counts.attachments += 1;
       } catch (e: any) {
-        report.warnings.push(`Attachment ${att?.name || att?.id}: ${e?.message || e}`);
+        report.warnings.push(`Attachment ${att?.name || att?.id}: ${cloudErrorText(e)}`);
       }
     }
 
@@ -1419,7 +1434,7 @@ export async function syncAllLocalToCloud(
           await savePubgLockerItemToCloud(item, true);
           report.counts.pubgLocker += 1;
         } catch (e: any) {
-          report.warnings.push(`PUBG Spind ${item?.name || item?.id}: ${e?.message || e}`);
+          report.warnings.push(`PUBG Spind ${item?.name || item?.id}: ${cloudErrorText(e)}`);
         }
       }
     }
@@ -1431,7 +1446,7 @@ export async function syncAllLocalToCloud(
           await saveRonLockerItemToCloud(item, true);
           report.counts.ronLocker += 1;
         } catch (e: any) {
-          report.warnings.push(`RoN Spind ${item?.name || item?.id}: ${e?.message || e}`);
+          report.warnings.push(`RoN Spind ${item?.name || item?.id}: ${cloudErrorText(e)}`);
         }
       }
     }
@@ -1447,7 +1462,7 @@ export async function syncAllLocalToCloud(
     for (const [path, change] of Object.entries(readUnsynced())) {
       if (change !== 'deleted') continue;
       const [collectionName, id] = path.split('/');
-      await removers[collectionName]?.(id).catch((e: any) => report.warnings.push(`${id}: ${e?.message || e}`));
+      await removers[collectionName]?.(id).catch((e: any) => report.warnings.push(`${id}: ${cloudErrorText(e)}`));
     }
 
     // Reconcile deletions: if a document existed previously in cloud collections that is not in local maps?
@@ -1460,7 +1475,7 @@ export async function syncAllLocalToCloud(
     report.success = true;
     return report;
   } catch (error: any) {
-    report.error = error?.message || String(error);
+    report.error = cloudErrorText(error);
     return report;
   }
 }

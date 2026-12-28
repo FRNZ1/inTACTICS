@@ -1771,6 +1771,10 @@ export default function App() {
     window.dispatchEvent(new Event('storage'));
   };
 
+  const onlyHereNotice = language === 'de'
+    ? 'Nur in diesem Browser gespeichert. Für alle: Dossier > Admin > Cloud-Schreibrecht aktivieren.'
+    : 'Saved in this browser only. For everyone: Dossier > Admin > enable cloud write access.';
+
   const handleSecureNodeClick = () => {
     if (!isSuperadminUser) return;
 
@@ -1792,7 +1796,7 @@ export default function App() {
         utilitiesOptions,
       }).catch(console.error);
     }
-    notify("INTELLIGENCE NODE: SECURED (All blueprints, objectives & map customizations saved!)");
+    notify(isQuickAdminWriteReady() ? "INTELLIGENCE NODE: SECURED (All blueprints, objectives & map customizations saved!)" : onlyHereNotice);
   };
 
   const handleC1StatusClick = () => {
@@ -1821,7 +1825,7 @@ export default function App() {
       }).catch(console.error);
     }
     window.dispatchEvent(new Event('storage'));
-    notify("C1 STATUS: ACTIVE! All data published and synchronized.");
+    notify(isQuickAdminWriteReady() ? "C1 STATUS: ACTIVE! All data published and synchronized." : onlyHereNotice);
   };
 
   // Progression States

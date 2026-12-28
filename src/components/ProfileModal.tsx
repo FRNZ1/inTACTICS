@@ -1241,7 +1241,7 @@ export const ProfileModal = ({
                           </div>
                           <p className="text-[10px] text-white/50 mt-0.5 leading-relaxed">
                             {cloudStatus.authorized
-                              ? `Verbunden als ${cloudStatus.email || cloudStatus.uid}. Alle DLC-Sortierungen und Superadmin-Änderungen werden automatisch für alle Besucher auf intactics.ai.studio gespeichert.`
+                              ? `Verbunden als ${cloudStatus.email || cloudStatus.uid}. Alle DLC-Sortierungen und Superadmin-Änderungen werden automatisch für alle Besucher gespeichert.`
                               : `Besucher lesen automatisch aus der Cloud. Um Superadmin-Änderungen global für alle Nutzer zu speichern, einmalig Cloud-Schreibrecht (${ADMIN_EMAIL}) aktivieren.`}
                           </p>
                         </div>
