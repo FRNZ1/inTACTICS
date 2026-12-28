@@ -45,6 +45,7 @@ import {
 
 // --- DATA & CONSTANTS ---
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
+import { arrangePlans } from "./lib/planLayout";
 import { MissionCaseFile } from "./components/MissionCaseFile";
 import { MapEditorDrawer, type MapEditorTab } from "./components/MapEditorDrawer";
 import { BackupDialog } from "./components/BackupDialog";
@@ -991,7 +992,7 @@ export default function App() {
     ]
   };
 
-  const allRonMapsRaw = deduplicateById(mergeWithCustomOverrides(RON_MAPS, customRonMaps)).filter(m => !deletedBaseMapIds.includes(m.id));
+  const allRonMapsRaw = deduplicateById(mergeWithCustomOverrides(RON_MAPS, customRonMaps)).filter(m => !deletedBaseMapIds.includes(m.id)).map(arrangePlans);
   const allRonMaps = allRonMapsRaw.map(m => {
     if ((!m.mapObjectivesDetails || m.mapObjectivesDetails.length === 0) && !m.blueprints?.[0]?.url?.startsWith('data:image/svg')) {
       const defaultObjs = (m.objectives && m.objectives.length > 0 ? m.objectives : ['Bring Order to Chaos', 'Rescue Civilians', 'Neutralize Suspects']).map((objText: string, oIdx: number) => ({

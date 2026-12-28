@@ -13,6 +13,7 @@ import { type Squad, getUserSquads, saveSquadRoute, getSquadRoutes, squadIdentit
 import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
 import { useMapView } from '../../lib/useMapView';
+import { arrangePlans, getPlanView, moveOldDrawings, type PlanView } from '../../lib/planLayout';
 import { encodePlan, isEmptyPlan, isSamePlan, Markers } from '../../lib/plan';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from '../../components/TacticalGlobalToast';
@@ -117,20 +118,20 @@ export const TacticalBlueprint = ({
                     const rawTime = Number(parsed.updatedAt) || 0;
                     const mapTime = Number(map.updatedAt) || 0;
                     if (mapTime > rawTime) {
-                        return map;
+                        return arrangePlans(map);
                     }
-                    return {
+                    return arrangePlans({
                         ...map,
                         ...parsed,
                         blueprints: Array.isArray(parsed.blueprints) && parsed.blueprints.length > 0 ? parsed.blueprints : (map.blueprints || [{ name: 'Ground Floor', url: map.image || '' }]),
                         entryPoints: Array.isArray(parsed.entryPoints) ? parsed.entryPoints : (map.entryPoints || []),
                         mapObjectivesDetails: Array.isArray(parsed.mapObjectivesDetails) ? parsed.mapObjectivesDetails : (map.mapObjectivesDetails || []),
                         poi: parsed.poi || map.poi || { civilians: [], suspects: [] }
-                    };
+                    });
                 }
             }
         } catch (_) {}
-        return map;
+        return arrangePlans(map);
     }, [map]);
     const entryPoints = effectiveMap?.entryPoints || [];
 
@@ -246,6 +247,14 @@ export const TacticalBlueprint = ({
         }
     }, [initialFloor, initialPlan, initialTeam, initialEntryPointId]);
 
+    const planViewRef = useRef<PlanView | null>(null);
+    /** New position of an object after a drop. Where the drawing has no real scale, it counts for this plan only. */
+    const placeAt = (item: any, x: number, y: number) => {
+        const view = planViewRef.current;
+        if (!view || view.hasPositions) return view ? view.toStored(x, y) : { x, y };
+        return { planPos: { ...(item.planPos || {}), [activePlan]: { x, y } } };
+    };
+
     // High performance local drag state for superadmin object drag-and-drop
     const [activeDragItem, setActiveDragItem] = useState<{
         id: string;
@@ -317,19 +326,19 @@ export const TacticalBlueprint = ({
                     const updatedMap = { ...map };
                     if (current.itemType === 'entryPoint') {
                         updatedMap.entryPoints = (updatedMap.entryPoints || []).map((it: any, itIdx: number) =>
-                            (it.id === current.id || it.name === current.name || (!it.id && current.id === `ep_${itIdx}`)) ? { ...it, id: it.id || current.id, x: finalX, y: finalY } : it
+                            (it.id === current.id || it.name === current.name || (!it.id && current.id === `ep_${itIdx}`)) ? { ...it, id: it.id || current.id, ...placeAt(it, finalX, finalY) } : it
                         );
                     } else if (current.itemType === 'poi') {
                         const targetList = current.poiType === 'suspect' ? 'suspects' : 'civilians';
                         if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
                         updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any, itIdx: number) => {
                             const isMatch = it.id === current.id || it.name === current.name || (!it.id && current.id === `${current.poiType === 'suspect' ? 'sus' : 'civ'}_${itIdx}`);
-                            return isMatch ? { ...it, id: it.id || current.id, x: finalX, y: finalY } : it;
+                            return isMatch ? { ...it, id: it.id || current.id, ...placeAt(it, finalX, finalY) } : it;
                         });
                     } else {
                         updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any, itIdx: number) => {
                             const isMatch = it.id === current.id || it.name === current.name || (!it.id && current.id === `obj_${itIdx}`);
-                            return isMatch ? { ...it, id: it.id || current.id, x: finalX, y: finalY } : it;
+                            return isMatch ? { ...it, id: it.id || current.id, ...placeAt(it, finalX, finalY) } : it;
                         });
                     }
                     updatedMap.updatedAt = Date.now();
@@ -828,7 +837,12 @@ export const TacticalBlueprint = ({
     /** The plan kept outside squads. Maps with a plan drawn by the superadmin start with that one. */
     const readDraft = (): Markers => {
         try {
-            return JSON.parse(appStorage.getItem(`DRAFT_ROUTE_${map.id}`) || appStorage.getItem(`MAP_TACTICAL_DRAWINGS_${map.id}`) || '{}') || {};
+            const saved = JSON.parse(appStorage.getItem(`DRAFT_ROUTE_${map.id}`) || appStorage.getItem(`MAP_TACTICAL_DRAWINGS_${map.id}`) || '{}') || {};
+            if (appStorage.getItem(`DRAFT_PLANS_${map.id}`) === '2') return saved;
+            const moved = moveOldDrawings(map, saved);
+            if (moved !== saved) appStorage.setItem(`DRAFT_ROUTE_${map.id}`, JSON.stringify(moved));
+            appStorage.setItem(`DRAFT_PLANS_${map.id}`, '2');
+            return moved;
         } catch (_) {
             return {};
         }
@@ -1059,19 +1073,19 @@ export const TacticalBlueprint = ({
             if (selectedElementForPlacement.type === 'entryPoint') {
                 updatedMap.entryPoints = (updatedMap.entryPoints || []).map((ep: any, itIdx: number) => {
                     const isMatch = ep.id === selectedElementForPlacement.id || ep.name === selectedElementForPlacement.name || (!ep.id && selectedElementForPlacement.id === `ep_${itIdx}`);
-                    return isMatch ? { ...ep, id: ep.id || selectedElementForPlacement.id, x, y, floor: activeFloor } : ep;
+                    return isMatch ? { ...ep, id: ep.id || selectedElementForPlacement.id, ...placeAt(ep, x, y), floor: activeFloor } : ep;
                 });
             } else if (selectedElementForPlacement.type === 'poi') {
                 const targetList = selectedElementForPlacement.poiType === 'suspect' ? 'suspects' : 'civilians';
                 if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
                 updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((p: any, itIdx: number) => {
                     const isMatch = p.id === selectedElementForPlacement.id || p.name === selectedElementForPlacement.name || (!p.id && selectedElementForPlacement.id === `${selectedElementForPlacement.poiType === 'suspect' ? 'sus' : 'civ'}_${itIdx}`);
-                    return isMatch ? { ...p, id: p.id || selectedElementForPlacement.id, x, y, floor: activeFloor } : p;
+                    return isMatch ? { ...p, id: p.id || selectedElementForPlacement.id, ...placeAt(p, x, y), floor: activeFloor } : p;
                 });
             } else {
                 updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((o: any, itIdx: number) => {
                     const isMatch = o.id === selectedElementForPlacement.id || o.name === selectedElementForPlacement.name || (!o.id && selectedElementForPlacement.id === `obj_${itIdx}`);
-                    return isMatch ? { ...o, id: o.id || selectedElementForPlacement.id, x, y, floor: activeFloor } : o;
+                    return isMatch ? { ...o, id: o.id || selectedElementForPlacement.id, ...placeAt(o, x, y), floor: activeFloor } : o;
                 });
             }
             if (onUpdateMap) onUpdateMap(updatedMap);
@@ -1330,11 +1344,10 @@ export const TacticalBlueprint = ({
         displayImage = activeBlueprint?.url || map?.image || '';
     }
 
-    const isBlueprintCard = 
-        activePlan === 'Plan Blue1' || 
-        activePlan === 'Plan Blue2' || 
-        activePlan?.toLowerCase().includes('blue') || 
-        (Boolean(displayImage) && (displayImage.includes('steamusercontent') || displayImage.toLowerCase().includes('blueprint')));
+    const planView = getPlanView(map, activeBlueprint, activePlan, displayImage);
+    planViewRef.current = planView;
+
+    const isInverted = blueprintInvert ?? false;
 
     const mainObjectives = objectivesData.filter(o => o.type === 'main');
     const softObjectives = objectivesData.filter(o => o.type === 'soft');
@@ -1399,9 +1412,11 @@ export const TacticalBlueprint = ({
         isCompleted?: boolean;
         poiType?: 'civilian' | 'suspect';
         threatLevel?: string;
+        /** No known position in the plan shown. */
+        offPlan?: boolean;
     }
 
-    const floorItems: FloorItem[] = [
+    const storedFloorItems: FloorItem[] = [
         ...visibleFloorEPs.map((ep, idx) => ({
             id: `ep-${ep.id || idx}`,
             rawId: ep.id || `ep_${idx}`,
@@ -1448,13 +1463,19 @@ export const TacticalBlueprint = ({
             raw: p
         }))
     ];
+    const floorItems = storedFloorItems.map((item) => {
+        const own = item.raw?.planPos?.[activePlan];
+        if (own && !planView.hasPositions) return { ...item, x: own.x, y: own.y };
+        if (!planView.hasPositions) return { ...item, offPlan: true };
+        return { ...item, ...planView.toPlan(Number(item.x), Number(item.y)) };
+    });
 
     const isPreviewed = (item: any) => (item.itemType === 'entryPoint' ? previewPoint : previewObjective)?.id === item.rawId;
 
     /** Lies above the map instead of on it, so that zooming never changes its size. */
     const renderItemPopup = () => {
         const item: any = floorItems.find(isPreviewed);
-        if (!item || isSmallWindow) return null;
+        if (!item || item.offPlan || isSmallWindow) return null;
         const isEp = item.itemType === 'entryPoint';
         const isSelectedEp = isEp && selectedEntryPointId === item.rawId;
         const isObjCompleted = !isEp && item.isCompleted;
@@ -1719,6 +1740,12 @@ export const TacticalBlueprint = ({
         );
     };
 
+    const planNotes = [
+        planView.note === 'noOriginal' && (language === 'de' ? 'Für diese Mission gibt es keinen Originalplan. Du siehst den Plan von readyormaps.' : 'The game has no plan for this mission. This is the plan from readyormaps.'),
+        planView.note === 'missing' && (language === 'de' ? 'Für diese Etage gibt es keinen eigenen Originalplan.' : 'The game has no separate plan for this floor.'),
+        !planView.hasPositions && floorItems.some((item) => item.offPlan) && (language === 'de' ? 'Objekte siehst du auf Plan Blue1.' : 'Objects are shown on Plan Blue1.'),
+    ].filter(Boolean);
+
     const renderMapArea = (interactive: boolean) => (
         <div
             className="absolute inset-0 overflow-hidden touch-none rounded-2xl md:rounded-[2rem] overscroll-contain select-none [container-type:size]"
@@ -1783,18 +1810,18 @@ export const TacticalBlueprint = ({
                             const updatedMap = { ...map };
                             if (current.itemType === 'entryPoint') {
                                 updatedMap.entryPoints = (updatedMap.entryPoints || []).map((it: any) =>
-                                    (it.id === current.id || it.name === current.name) ? { ...it, x: finalX, y: finalY } : it
+                                    (it.id === current.id || it.name === current.name) ? { ...it, ...placeAt(it, finalX, finalY) } : it
                                 );
                             } else if (current.itemType === 'poi') {
                                 const targetList = current.poiType === 'suspect' ? 'suspects' : 'civilians';
                                 if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
                                 updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any, itIdx: number) => {
                                     const isMatch = it.id === current.id || it.name === current.name || (!it.id && current.id === `${current.poiType === 'suspect' ? 'sus' : 'civ'}_${itIdx}`);
-                                    return isMatch ? { ...it, id: it.id || current.id, x: finalX, y: finalY } : it;
+                                    return isMatch ? { ...it, id: it.id || current.id, ...placeAt(it, finalX, finalY) } : it;
                                 });
                             } else {
                                 updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any) =>
-                                    (it.id === current.id || it.name === current.name) ? { ...it, x: finalX, y: finalY } : it
+                                    (it.id === current.id || it.name === current.name) ? { ...it, ...placeAt(it, finalX, finalY) } : it
                                 );
                             }
                             if (onUpdateMap) onUpdateMap(updatedMap);
@@ -1870,7 +1897,7 @@ export const TacticalBlueprint = ({
                             src={displayImage || "/fallback-blueprint.jpg"}
                             className={`pointer-events-none select-none ${interactive ? 'max-w-[95cqw] max-h-[82cqh]' : 'max-w-[92cqw] max-h-[90cqh]'} w-auto h-auto object-contain rounded-xl shadow-[0_10px_35px_rgba(0,0,0,0.8)]`}
                             style={{
-                                filter: (displayImage && (blueprintInvert !== null ? blueprintInvert : !(map?.game === 'pubg' || displayImage.startsWith('data:') || activePlan.includes('Blue') || (displayImage.includes('steamusercontent') || displayImage.includes('blueprint')))))
+                                filter: isInverted
                                     ? 'invert(1) hue-rotate(180deg) brightness(0.85)'
                                     : 'none'
                             }}
@@ -2045,7 +2072,7 @@ export const TacticalBlueprint = ({
                         </svg>
 
                         {/* Unified Floor Objects (Entry Points & Objectives & POIs) */}
-                        {(interactive || showFloorObjects || isSuperadmin) && floorItems.map((item, itemIdx) => {
+                        {(interactive || showFloorObjects || isSuperadmin) && floorItems.filter((item) => !item.offPlan).map((item, itemIdx) => {
                             const isEp = item.itemType === 'entryPoint';
                             const isSelectedEp = isEp && selectedEntryPointId === item.rawId;
                             const isObjCompleted = !isEp && item.isCompleted;
@@ -2121,18 +2148,18 @@ export const TacticalBlueprint = ({
                                             const updatedMap = { ...map };
                                             if (current.itemType === 'entryPoint') {
                                                 updatedMap.entryPoints = (updatedMap.entryPoints || []).map((it: any) => 
-                                                    (it.id === current.id || it.name === current.name) ? { ...it, x: finalX, y: finalY } : it
+                                                    (it.id === current.id || it.name === current.name) ? { ...it, ...placeAt(it, finalX, finalY) } : it
                                                 );
                                             } else if (current.itemType === 'poi') {
                                                 const targetList = current.poiType === 'suspect' ? 'suspects' : 'civilians';
                                                 if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
                                                 updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any, itIdx: number) => {
                                                     const isMatch = it.id === current.id || it.name === current.name || (!it.id && current.id === `${current.poiType === 'suspect' ? 'sus' : 'civ'}_${itIdx}`);
-                                                    return isMatch ? { ...it, id: it.id || current.id, x: finalX, y: finalY } : it;
+                                                    return isMatch ? { ...it, id: it.id || current.id, ...placeAt(it, finalX, finalY) } : it;
                                                 });
                                             } else {
                                                 updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any) => 
-                                                    (it.id === current.id || it.name === current.name) ? { ...it, x: finalX, y: finalY } : it
+                                                    (it.id === current.id || it.name === current.name) ? { ...it, ...placeAt(it, finalX, finalY) } : it
                                                 );
                                             }
                                             if (onUpdateMap) onUpdateMap(updatedMap);
@@ -2267,6 +2294,11 @@ export const TacticalBlueprint = ({
             </div>
             {(interactive || showFloorObjects || isSuperadmin) && interactive === isFullscreen && renderItemPopup()}
             {interactive && renderItemCard(true)}
+            {planNotes.length > 0 && (
+                <div className={`absolute left-3 right-3 z-30 flex justify-center pointer-events-none ${interactive ? 'bottom-6 pr-16' : 'bottom-10'}`}>
+                    <p className="px-3 py-1.5 rounded-lg bg-black/85 border border-white/15 text-xs text-white/85 leading-snug text-center">{planNotes.join(' ')}</p>
+                </div>
+            )}
             {/* Hidden Inputs for Direct Canvas Background Uploads */}
             <input 
                 id="canvas-floor-file-upload" type="file" accept="image/*" className="hidden"
@@ -2431,7 +2463,7 @@ export const TacticalBlueprint = ({
                         )}
                     </div>
 
-                    {/* Operationspläne Switcher: Plan A & B (Original), Plan Blue1 & Blue2 (Blueprint) */}
+                    {/* Operationspläne Switcher: Plan A & B (from the game), Plan Blue1 (readyormaps), Plan Blue2 (blueprint) */}
                     <div className="flex items-center gap-1 bg-black/70 p-1 rounded-xl border border-white/10 overflow-x-auto max-w-full shadow-lg shrink-0">
                         <span className="text-[9px] font-mono text-white/50 uppercase px-2 font-bold hidden sm:inline-flex items-center gap-1 shrink-0">
                             <span>{language === 'de' ? 'Plan:' : 'Plan:'}</span>
@@ -2463,7 +2495,7 @@ export const TacticalBlueprint = ({
                                             ? 'bg-black/30 text-white' 
                                             : (isBlue1 || isBlue2) ? 'text-cyan-400 bg-cyan-950/50' : 'text-white/30'
                                     }`}>
-                                        {(isBlue1 || isBlue2) ? 'Blueprint' : isPlanA ? 'Orig' : isPlanB ? 'Alt' : ''}
+                                        {isBlue1 ? 'Map' : isBlue2 ? 'Blueprint' : isPlanA || isPlanB ? 'Orig' : ''}
                                     </span>
                                 </button>
                             );
@@ -2576,7 +2608,10 @@ export const TacticalBlueprint = ({
                                     <button
                                         key={`chip-${item.id}-${itemIdx}`}
                                         onClick={() => {
-                                            if (!isPreview) mapView.reveal(item.x, item.y);
+                                            if (item.offPlan) {
+                                                setActivePlan('Plan Blue1');
+                                                saveUserPreferences({ activePlan: 'Plan Blue1' });
+                                            } else if (!isPreview) mapView.reveal(item.x, item.y);
                                             if (isEp) {
                                                 setPreviewObjective(null);
                                                 setPreviewPoint(previewPoint?.id === item.rawId ? null : item.raw);
@@ -2769,13 +2804,7 @@ export const TacticalBlueprint = ({
                                     const isPlanB = planName === 'Plan B';
                                     const isBlue1 = planName === 'Plan Blue1';
                                     const isBlue2 = planName === 'Plan Blue2';
-                                    const badge = isPlanA 
-                                        ? '(Original)' 
-                                        : isPlanB 
-                                            ? (language === 'de' ? '(Ausweich)' : '(Alt)') 
-                                            : (isBlue1 || isBlue2) 
-                                                ? '(Blueprint)' 
-                                                : '';
+                                    const badge = isPlanA || isPlanB ? '(Original)' : isBlue1 ? '(readyormaps)' : isBlue2 ? '(Blueprint)' : '';
                                     return (
                                         <option key={planName} className="bg-zinc-950 text-white" value={planName}>
                                             {planName} {badge}
@@ -2790,15 +2819,15 @@ export const TacticalBlueprint = ({
                             <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
                             <button
                                 type="button"
-                                onClick={() => setBlueprintInvert(prev => prev === null ? (isBlueprintCard ? true : false) : !prev)}
+                                onClick={() => setBlueprintInvert(!isInverted)}
                                 className={`px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase rounded-lg border transition-all shrink-0 cursor-pointer ${
-                                    (blueprintInvert !== null ? blueprintInvert : !isBlueprintCard)
+                                    isInverted
                                         ? 'bg-amber-950/40 border-amber-500/40 text-amber-300'
                                         : 'bg-cyan-950/40 border-cyan-500/40 text-cyan-300'
                                 }`}
                                 title="Toggle Blueprint Invert / Original Color"
                             >
-                                {(blueprintInvert !== null ? blueprintInvert : !isBlueprintCard) ? 'Filter: Dark' : 'Filter: Color'}
+                                {isInverted ? 'Filter: Dark' : 'Filter: Color'}
                             </button>
                         </div>
 
@@ -4157,7 +4186,7 @@ export const TacticalBlueprint = ({
                                                                             ? 'bg-amber-950/50 border-amber-500/40 text-amber-300'
                                                                             : 'bg-purple-950/50 border-purple-500/40 text-purple-300'
                                                             }`}>
-                                                                {(isBlue1 || isBlue2) ? 'Blueprint' : isPlanA ? 'Original' : isPlanB ? 'Ausweich' : 'Custom'}
+                                                                {isBlue1 ? 'readyormaps' : isBlue2 ? 'Blueprint' : isPlanA || isPlanB ? 'Original' : 'Custom'}
                                                             </span>
                                                         </div>
                                                         <div className="flex items-center gap-1">
