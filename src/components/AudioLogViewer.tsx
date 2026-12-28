@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { splitCardLayout } from '../lib/cardLayout';
+import { parseTranscript } from '../lib/transcript';
 import { motion, AnimatePresence } from 'motion/react';
 import { AlertTriangle, ExternalLink, Info, Radio, FileText, Plus, Trash2, Edit2, Check, X, Upload, Volume2, HelpCircle } from 'lucide-react';
 import { useLanguage } from '../lib/i18n';
@@ -43,6 +44,22 @@ const formatTranscriptText = (text: string) => {
   });
 };
 
+/** Reads like a narrated text. Names stand beside it when there is room, in the narrow call cards above it. */
+const Transcript = ({ text, isWide, accent }: { text: string; isWide: boolean; accent: string }) => (
+  <div className="space-y-6 text-sm md:text-[15px] leading-7 text-white/85">
+    {parseTranscript(text).map(({ speaker, paragraphs }, i) => (
+      <div key={i} className={speaker && isWide ? 'md:grid md:grid-cols-[8rem_minmax(0,1fr)] md:gap-6' : ''}>
+        {speaker && (
+          <div className={`text-[11px] font-bold uppercase tracking-wider leading-5 mb-1.5 break-words ${isWide ? 'md:mb-0 md:pt-1' : ''} ${accent}`}>{speaker}</div>
+        )}
+        <div className="space-y-4 max-w-[75ch]">
+          {paragraphs.map((paragraph, j) => <p key={j}>{formatTranscriptText(paragraph)}</p>)}
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
 interface AudioLogViewerProps {
   logs?: any[];
   isSuperadmin?: boolean;
@@ -54,7 +71,8 @@ interface AudioLogViewerProps {
 export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, transcriptSource }: AudioLogViewerProps) => {
   const { language } = useLanguage();
   const de = language === 'de';
-  const [activeTranscript, setActiveTranscript] = useState<number | null>(null);
+  // One switch for all calls and radio messages of the mission.
+  const [areCallsOpen, setAreCallsOpen] = useState(false);
   
   // Editing State
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
@@ -157,7 +175,6 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
         <ExternalLink size={12} /> {de ? 'Vollständiges Transkript im Wiki (Englisch)' : 'Full transcript on the wiki'}
       </a>
     );
-    const showTranscriptSection = isAlwaysOpenTranscript || activeTranscript === idx;
 
     if (isEditing) {
       return (
@@ -234,6 +251,9 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
               onChange={e => setEditTranscript(e.target.value)}
               className="w-full h-32 bg-[#181818] border border-white/10 rounded-xl px-3 py-2 text-xs text-white resize-none font-mono" 
             />
+            <p className="text-[11px] text-white/50 leading-relaxed">
+              {de ? '„Name:“ am Zeilenanfang wird zum Sprecher. Zeilen ohne Namen gehören zum Sprecher davor, eine Leerzeile beginnt einen neuen Absatz.' : '"Name:" at the start of a line becomes the speaker. Lines without a name belong to the speaker before, an empty line starts a new paragraph.'}
+            </p>
             <div className="flex gap-2 text-[9px] font-mono text-white/40 mt-1 uppercase items-center">
               <span>Insert quick style:</span>
               <button 
@@ -336,22 +356,9 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
                 📝 {log.summary ? (de ? 'Inhalt der Einsatzbesprechung' : 'Briefing content') : (de ? 'Transkript der Einsatzbesprechung' : 'Mission Briefing Transcript')}
               </span>
             </div>
-            <div className="p-4 bg-black/40 border border-[#222] rounded-xl text-xs font-mono space-y-3 shadow-inner text-white/95 relative overflow-hidden">
-              <div className="absolute right-2 top-2 text-[9px] text-white/10 font-bold uppercase tracking-widest pointer-events-none select-none">SWAT BRIEF</div>
-              {text.split('\n').map((line, i) => {
-                const colonIndex = line.indexOf(':');
-                if (colonIndex !== -1) {
-                  const speaker = line.substring(0, colonIndex);
-                  const message = line.substring(colonIndex + 1).trim();
-                  return (
-                    <div key={i} className="flex flex-col md:flex-row md:gap-3 items-start py-1 px-1 rounded hover:bg-white/[0.02] transition-all">
-                      <span className="font-bold text-blue-400 uppercase tracking-widest text-[9px] md:w-28 shrink-0 md:text-right mt-0.5 border-r border-white/10 pr-2">{speaker}:</span>
-                      <span className="text-gray-200 text-xs md:text-sm leading-relaxed pl-1 md:pl-0">{formatTranscriptText(message)}</span>
-                    </div>
-                  );
-                }
-                return <div key={i} className="text-gray-300 text-xs md:text-sm italic pl-2 border-l-2 border-blue-500/40 py-0.5">{formatTranscriptText(line)}</div>;
-              })}
+            <div className="p-5 md:p-8 bg-black/40 border border-[#222] rounded-xl shadow-inner relative overflow-hidden">
+              <div className="hidden md:block absolute right-3 top-3 text-[9px] font-mono text-white/10 font-bold uppercase tracking-widest pointer-events-none select-none">SWAT BRIEF</div>
+              <Transcript text={text} isWide accent="text-blue-400" />
             </div>
             {fullTranscriptLink}
           </div>
@@ -359,35 +366,23 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
           // 911 calls and radio collapsible by default, nothing to open without text
           text && <div className="space-y-2">
             <button 
-              onClick={() => setActiveTranscript(activeTranscript === idx ? null : idx)} 
+              onClick={() => setAreCallsOpen(!areCallsOpen)}
+              aria-expanded={areCallsOpen}
               className="text-[9px] uppercase font-black tracking-widest text-orange-400 hover:text-orange-300 flex items-center gap-1.5 transition-colors bg-orange-500/10 px-2.5 py-1 rounded border border-orange-500/20"
             >
-              <FileText size={11} /> {activeTranscript === idx ? (de ? 'Inhalt ausblenden' : 'Hide content') : (de ? 'Inhalt anzeigen' : 'Show content')}
+              <FileText size={11} /> {areCallsOpen ? (de ? 'Inhalt ausblenden' : 'Hide content') : (de ? 'Inhalt anzeigen' : 'Show content')}
             </button>
 
             <AnimatePresence>
-              {showTranscriptSection && (
+              {areCallsOpen && (
                 <motion.div 
                   initial={{ height: 0, opacity: 0 }} 
                   animate={{ height: 'auto', opacity: 1 }} 
                   exit={{ height: 0, opacity: 0 }} 
                   className="overflow-hidden animate-none"
                 >
-                  <div className="p-4 bg-black/40 border border-[#222] rounded-xl text-xs font-mono space-y-3 mt-2">
-                    {text.split('\n').map((line, i) => {
-                      const colonIndex = line.indexOf(':');
-                      if (colonIndex !== -1) {
-                        const speaker = line.substring(0, colonIndex);
-                        const message = line.substring(colonIndex + 1).trim();
-                        return (
-                          <div key={i} className="flex flex-col md:flex-row md:gap-3 items-start py-1 px-1 rounded hover:bg-white/[0.02] transition-all">
-                            <span className="font-bold text-orange-400 uppercase tracking-widest text-[9px] md:w-28 shrink-0 md:text-right mt-0.5 border-r border-white/10 pr-2">{speaker}:</span>
-                            <span className="text-gray-300 text-xs md:text-sm leading-relaxed pl-1 md:pl-0">{formatTranscriptText(message)}</span>
-                          </div>
-                        );
-                      }
-                      return <div key={i} className="text-gray-400 text-xs md:text-sm italic pl-2">{formatTranscriptText(line)}</div>;
-                    })}
+                  <div className="p-5 bg-black/40 border border-[#222] rounded-xl mt-2">
+                    <Transcript text={text} isWide={false} accent="text-orange-400" />
                   </div>
                   {fullTranscriptLink && <div className="mt-3">{fullTranscriptLink}</div>}
                 </motion.div>
