@@ -12,6 +12,7 @@ import {
 import { type Squad, getUserSquads, saveSquadRoute, getSquadRoutes, squadIdentity, proposeRevision, answerRevision, deleteSquadRoute } from '../../lib/squadDb';
 import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
+import { useMapView } from '../../lib/useMapView';
 import { encodePlan, isEmptyPlan, isSamePlan, Markers } from '../../lib/plan';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from '../../components/TacticalGlobalToast';
@@ -208,8 +209,6 @@ export const TacticalBlueprint = ({
 
     // --- STATES ---
     const [activeFloor, setActiveFloor] = useState(0);
-    const [scale, setScale] = useState(1);
-    const [pan, setPan] = useState({ x: 0, y: 0 });
     const [isFullscreen, setIsFullscreen] = useState(false);
     const [showAdminConsole, setShowAdminConsole] = useState(false);
     const [activePlan, setActivePlan] = useState('Plan A');
@@ -433,7 +432,10 @@ export const TacticalBlueprint = ({
 
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const previewContainerRef = useRef<HTMLDivElement | null>(null);
-    const lastPanRef = useRef({ x: 0, y: 0 });
+    const mapView = useMapView(mapContainerRef, previewContainerRef, isFullscreen);
+    // Mouse button or fingers that are down on the map right now, by pointer id.
+    const pointersRef = useRef(new Map<number, { x: number; y: number }>());
+    const downPointRef = useRef({ x: 0, y: 0 });
     const [isPanning, setIsPanning] = useState(false);
     const hasMovedRef = useRef(false);
 
@@ -990,63 +992,56 @@ export const TacticalBlueprint = ({
         }
     }, [isFullscreen]);
 
-    // 2. Wheel zoom & prevent background scrolling when hovering over map
-    useEffect(() => {
-        const fullEl = mapContainerRef.current as HTMLElement | null;
-        const prevEl = previewContainerRef.current as HTMLElement | null;
-
-        const onWheel = (e: WheelEvent) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const zoomSensitivity = 0.0018;
-            setScale(s => Math.max(0.6, Math.min(s - e.deltaY * zoomSensitivity, 5)));
-        };
-
-        if (fullEl && isFullscreen) {
-            fullEl.addEventListener('wheel', onWheel, { passive: false });
-        }
-        if (prevEl && !isFullscreen) {
-            prevEl.addEventListener('wheel', onWheel, { passive: false });
-        }
-
-        return () => {
-            if (fullEl) fullEl.removeEventListener('wheel', onWheel);
-            if (prevEl) prevEl.removeEventListener('wheel', onWheel);
-        };
-    }, [isFullscreen]);
-
-    const handlePointerDown = (e: any) => {
+    const handlePointerDown = (e: React.PointerEvent) => {
         if (draggedElement) return;
-        hasMovedRef.current = false;
+        const pointers = pointersRef.current;
+        if (pointers.size === 0) hasMovedRef.current = false;
 
-        if (e.button === 2 || e.button === 1 || activeTool === 'pan' || (e.touches && e.touches.length > 1) || (!isFullscreen && (scale > 1.05 || e.button === 0))) {
-            setIsPanning(true);
-            lastPanRef.current = {
-                x: e.clientX || (e.touches && e.touches[0].clientX),
-                y: e.clientY || (e.touches && e.touches[0].clientY)
-            };
+        const isMouseOnTool = e.pointerType === 'mouse' && isFullscreen && activeTool !== 'pan' && e.button === 0;
+        if (isMouseOnTool) return;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        downPointRef.current = { x: e.clientX, y: e.clientY };
+        if (pointers.size > 1) hasMovedRef.current = true;
+    };
+
+    const handlePointerMove = (e: React.PointerEvent) => {
+        const pointers = pointersRef.current;
+        const last = pointers.get(e.pointerId);
+        if (!last || draggedElement) return;
+
+        if (!hasMovedRef.current) {
+            // A trembling click is still a click.
+            if (Math.hypot(e.clientX - downPointRef.current.x, e.clientY - downPointRef.current.y) < 5) return;
+            hasMovedRef.current = true;
         }
+        if (!isPanning) {
+            setIsPanning(true);
+            try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+            } catch(_) {}
+        }
+
+        const before = [...pointers.values()];
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const after = [...pointers.values()];
+        if (after.length === 1) {
+            mapView.panBy(e.clientX - last.x, e.clientY - last.y);
+            return;
+        }
+        const middle = ([a, b]: typeof after) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+        const spread = ([a, b]: typeof after) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        mapView.panBy(middle(after).x - middle(before).x, middle(after).y - middle(before).y);
+        mapView.zoomBy(spread(after) / spread(before), middle(after).x, middle(after).y);
     };
 
-    const handlePointerMove = (e: any) => {
-        if (!isPanning || draggedElement) return;
-        hasMovedRef.current = true;
-
-        const clientX = e.clientX || (e.touches && e.touches[0].clientX);
-        const clientY = e.clientY || (e.touches && e.touches[0].clientY);
-        const dx = clientX - lastPanRef.current.x;
-        const dy = clientY - lastPanRef.current.y;
-
-        setPan(prev => ({ x: prev.x + dx, y: prev.y + dy }));
-        lastPanRef.current = { x: clientX, y: clientY };
+    const handlePointerUp = (e: React.PointerEvent) => {
+        pointersRef.current.delete(e.pointerId);
+        if (pointersRef.current.size === 0) setIsPanning(false);
     };
-
-    const handlePointerUp = () => { setIsPanning(false); };
 
     const handleDoubleClick = (e: any) => {
         e.preventDefault();
-        setScale(1);
-        setPan({ x: 0, y: 0 });
+        mapView.reset();
     };
 
     const handleMapClick = (e) => {
@@ -1240,9 +1235,6 @@ export const TacticalBlueprint = ({
 
     const renderMarkersForTeam = (team, markers, customColorHex?: string, isInteractive = true, opName?: string) => {
         return markers.map((m, mIdx) => {
-            // SCALE COMPENSATION: Ensure icons do not shrink when zooming out or grow too massive when zoomed in
-            // When interactive (fullscreen planner), dynamic scale compensation is active!
-            const compScale = isInteractive && isFullscreen ? Math.max(0.6, 1 / scale) : 1;
             return (
                 <div
                     key={`marker-${opName || 'self'}-${team}-${m.id ?? mIdx}-${mIdx}`}
@@ -1293,13 +1285,13 @@ export const TacticalBlueprint = ({
                         } catch(_) {}
                         setDraggedElement(null);
                     } : undefined}
-                    className={`absolute z-20 cursor-move select-none pointer-events-auto transition-transform`}
+                    className={`absolute z-20 cursor-move select-none pointer-events-auto`}
                     style={{
                         left: `${m.x}%`,
                         top: `${m.y}%`,
                         transform: m.type === 'move' 
-                            ? `translate(-50%, -100%) scale(${compScale})` 
-                            : `translate(-50%, -50%) scale(${compScale})`,
+                            ? `translate(-50%, -100%) scale(var(--marker-scale, 1))` 
+                            : `translate(-50%, -50%) scale(var(--marker-scale, 1))`,
                         transformOrigin: m.type === 'move' ? 'bottom center' : 'center center'
                     }}
                     title={opName ? `Planer: ${opName}` : "Doppelklick zum Entfernen, Ziehen zum Bewegen"}
@@ -1457,6 +1449,276 @@ export const TacticalBlueprint = ({
         }))
     ];
 
+    const isPreviewed = (item: any) => (item.itemType === 'entryPoint' ? previewPoint : previewObjective)?.id === item.rawId;
+
+    /** Lies above the map instead of on it, so that zooming never changes its size. */
+    const renderItemPopup = () => {
+        const item: any = floorItems.find(isPreviewed);
+        if (!item || isSmallWindow) return null;
+        const isEp = item.itemType === 'entryPoint';
+        const isSelectedEp = isEp && selectedEntryPointId === item.rawId;
+        const isObjCompleted = !isEp && item.isCompleted;
+        return (
+            <div
+                data-map-popup="true"
+                data-x={item.x}
+                data-y={item.y}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                className="absolute z-[60] w-72 bg-[#0c0d12]/98 backdrop-blur-xl border border-white/20 rounded-xl shadow-2xl overflow-x-hidden overflow-y-auto overscroll-contain animate-fadeIn pointer-events-auto cursor-default"
+            >
+                <div className="flex justify-between items-center px-3 py-2 bg-white/5 border-b border-white/10">
+                    <div className="flex items-center gap-1.5 truncate">
+                        <span className={`p-1 rounded ${
+                            isEp ? 'bg-emerald-500/20 text-emerald-400' 
+                            : item.itemType === 'poi'
+                                ? item.poiType === 'suspect' ? 'bg-red-500/20 text-red-400' : 'bg-emerald-500/20 text-emerald-400'
+                                : 'bg-white/5'
+                        }`}>
+                            {isEp ? <Flag size={12} /> : item.itemType === 'poi' ? (item.poiType === 'suspect' ? <Skull size={12} /> : <User size={12} />) : renderCustomIcon(item.icon || 'flag', 12)}
+                        </span>
+                        <span className="text-xs font-black uppercase text-white truncate">{item.name}</span>
+                        {item.itemType === 'poi' && (
+                            <span className={`text-[8px] font-mono uppercase px-1.5 py-0.5 rounded font-bold border ${item.poiType === 'suspect' ? 'bg-red-500/10 border-red-500/30 text-red-400' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'}`}>
+                                {item.poiType === 'suspect' ? 'Suspect' : 'Civilian'}
+                            </span>
+                        )}
+                        <span className="text-[8px] font-mono text-blue-300 bg-blue-500/10 border border-blue-500/25 px-1.5 py-0.5 rounded flex items-center gap-0.5">
+                            <Layers size={9} /> {item.floorName || `Floor ${item.floor + 1}`}
+                        </span>
+                    </div>
+                    <button
+                        onClick={() => isEp ? setPreviewPoint(null) : setPreviewObjective(null)}
+                        className="text-white/40 hover:text-white p-0.5"
+                    >
+                        <X size={14} />
+                    </button>
+                </div>
+
+                {item.previewImage ? (
+                    <div className="aspect-video bg-black/40 border-b border-white/10 relative">
+                        <Img src={item.previewImage} alt={item.name} className="w-full h-full object-cover" />
+                    </div>
+                ) : (
+                    <div className="aspect-video bg-white/5 flex flex-col items-center justify-center border-b border-white/10 text-white/30 font-mono text-[10px]">
+                        <Crosshair size={28} className="text-white/10 mb-1" />
+                        No Preview Image
+                    </div>
+                )}
+
+                 <div className="p-3 space-y-2.5 text-left">
+                    {item.itemType === 'poi' && (
+                        <div className="grid grid-cols-2 gap-2 text-[9px] font-mono bg-white/5 p-2 rounded-lg border border-white/5">
+                            <div><span className="text-white/40">Status:</span> <strong className={item.poiType === 'suspect' ? 'text-red-400' : 'text-emerald-400'}>{item.threatLevel?.toUpperCase() || (item.poiType === 'suspect' ? 'HOSTILE' : 'CIVILIAN')}</strong></div>
+                            <div><span className="text-white/40">Floor:</span> <strong className="text-blue-300">{item.floorName || `Level ${item.floor + 1}`}</strong></div>
+                            {item.raw?.sex && <div><span className="text-white/40">Sex:</span> <span className="text-white">{item.raw.sex}</span></div>}
+                            {item.raw?.dob && <div><span className="text-white/40">DOB:</span> <span className="text-white">{item.raw.dob}</span></div>}
+                        </div>
+                    )}
+                    <p className="text-xs text-white/70 leading-relaxed text-left">{item.desc || (language === 'de' ? 'Keine Beschreibung vorhanden.' : 'No description available.')}</p>
+                
+                    {/* Superadmin Upload Section for Objectives & POIs */}
+                    {!isEp && isSuperadmin && (
+                        <div className="pt-2 border-t border-white/5 space-y-1.5 text-left">
+                            <span className="text-[8px] font-bold text-yellow-500 uppercase tracking-wider block">Admin: Upload Preview Image</span>
+                            <div className="flex gap-1.5">
+                                <input 
+                                    type="text" 
+                                    placeholder="Image URL..." 
+                                    className="flex-1 bg-black/45 border border-white/10 rounded px-1.5 py-1 text-[10px] text-white outline-none focus:border-yellow-500"
+                                    value={item.previewImage || ''}
+                                    onChange={(e) => {
+                                        const updatedMap = { ...map };
+                                        if (item.itemType === 'poi') {
+                                            const targetList = item.poiType === 'suspect' ? 'suspects' : 'civilians';
+                                            if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
+                                            updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any) => {
+                                                if (it.id === item.rawId || it.name === item.name) return { ...it, image: e.target.value };
+                                                return it;
+                                            });
+                                        } else {
+                                            updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any) => {
+                                                if (it.id === item.rawId) return { ...it, previewImage: e.target.value };
+                                                return it;
+                                            });
+                                        }
+                                        if (onUpdateMap) onUpdateMap(updatedMap);
+                                        setPreviewObjective({ ...previewObjective, previewImage: e.target.value });
+                                    }}
+                                />
+                                <label className="px-2 py-1 bg-yellow-550 hover:bg-yellow-500 rounded cursor-pointer text-[9px] text-black font-bold flex items-center justify-center shrink-0 border border-yellow-500/30">
+                                    <span>Upload</span>
+                                    <input 
+                                        type="file" accept="image/*" className="hidden"
+                                        onChange={(e) => {
+                                            const file = e.target.files?.[0];
+                                            if (file) {
+                                                const r = new FileReader();
+                                                r.onload = (ev) => {
+                                                    const result = ev.target?.result as string;
+                                                    const updatedMap = { ...map };
+                                                    if (item.itemType === 'poi') {
+                                                        const targetList = item.poiType === 'suspect' ? 'suspects' : 'civilians';
+                                                        if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
+                                                        updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any) => {
+                                                            if (it.id === item.rawId || it.name === item.name) return { ...it, image: result };
+                                                            return it;
+                                                        });
+                                                    } else {
+                                                        updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any) => {
+                                                            if (it.id === item.rawId) return { ...it, previewImage: result };
+                                                            return it;
+                                                        });
+                                                    }
+                                                    if (onUpdateMap) onUpdateMap(updatedMap);
+                                                    setPreviewObjective({ ...previewObjective, previewImage: result });
+                                                };
+                                                r.readAsDataURL(file);
+                                            }
+                                        }}
+                                    />
+                                </label>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Action Button */}
+                    {isEp ? (
+                        <button
+                            onClick={() => {
+                                setSelectedEntryPointId(item.rawId);
+                                saveUserPreferences({ selectedEntryPointId: item.rawId });
+                                setPreviewPoint(null);
+                            }}
+                            className={`w-full py-2 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
+                                isSelectedEp ? 'bg-emerald-600 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-black'
+                            }`}
+                        >
+                            {isSelectedEp ? '✓ Selected Entry Point' : 'Select as Entry Point'}
+                        </button>
+                    ) : (
+                        <button
+                            onClick={() => {
+                                if (toggleDetailedObj) toggleDetailedObj(item.rawId);
+                            }}
+                            className={`w-full py-2 text-[10px] font-black uppercase tracking-wider rounded transition-colors ${
+                                isObjCompleted 
+                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white' 
+                                    : 'bg-white/10 hover:bg-white/20 text-white'
+                            }`}
+                        >
+                            {isObjCompleted ? '✓ Completed' : 'Mark as Completed'}
+                        </button>
+                    )}
+                </div>
+            </div>
+        );
+    };
+
+    /** The same for phones: over the lower edge of the planner, below the map on the mission page. */
+    const renderItemCard = (interactive: boolean) => {
+        if (!isSmallWindow || !floorItems.some(isPreviewed)) return null;
+        return (
+            <div onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} className={`${interactive ? 'absolute bottom-2 left-2 right-2 z-[120]' : 'relative mt-3'} bg-[#090a12]/95 backdrop-blur-2xl border border-white/20 rounded-2xl p-3 shadow-[0_10px_35px_rgba(0,0,0,0.95)] animate-fadeIn pointer-events-auto`}>
+                {previewPoint && (
+                    <div>
+                        <div className="flex justify-between items-center pb-2 border-b border-white/10 mb-2">
+                            <div className="flex items-center gap-2 truncate">
+                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0">
+                                    <Flag size={10} /> Entry Point
+                                </span>
+                                <span className="text-xs font-black uppercase text-white truncate">{previewPoint.name}</span>
+                            </div>
+                            <button onClick={() => setPreviewPoint(null)} className="p-1 hover:bg-white/10 rounded-full text-white/50 hover:text-white shrink-0">
+                                <X size={14} />
+                            </button>
+                        </div>
+                        <div className="flex gap-3">
+                            {previewPoint.previewImage && (
+                                <div className="w-20 h-16 rounded-lg overflow-hidden border border-white/10 bg-black shrink-0">
+                                    <Img src={previewPoint.previewImage} alt={previewPoint.name} className="w-full h-full object-cover" />
+                                </div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                                <p className="text-[10px] text-white/70 leading-relaxed line-clamp-2">{getLocalizedEntryPointDesc(previewPoint, language) || (language === 'de' ? 'Keine Beschreibung vorhanden.' : 'No description available.')}</p>
+                            </div>
+                        </div>
+                        <div className="mt-2.5 flex gap-2">
+                            <button
+                                onClick={() => {
+                                    setSelectedEntryPointId(previewPoint.id);
+                                    saveUserPreferences({ selectedEntryPointId: previewPoint.id });
+                                    setPreviewPoint(null);
+                                }}
+                                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1 ${
+                                    selectedEntryPointId === previewPoint.id
+                                        ? 'bg-emerald-600 text-white'
+                                        : 'bg-emerald-500 hover:bg-emerald-400 text-black'
+                                }`}
+                            >
+                                {selectedEntryPointId === previewPoint.id ? '✓ Selected Entry Point' : 'Select as Entry Point'}
+                            </button>
+                            <button
+                                onClick={() => setPreviewPoint(null)}
+                                className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold rounded-lg"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                )}
+
+                {previewObjective && (
+                    <div>
+                        <div className="flex justify-between items-center pb-2 border-b border-white/10 mb-2">
+                            <div className="flex items-center gap-2 truncate">
+                                <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 ${
+                                    previewObjective.type === 'main' ? 'bg-red-500/20 text-red-400' : 'bg-orange-500/20 text-orange-400'
+                                }`}>
+                                    <Target size={10} /> {previewObjective.type === 'main' ? 'Primary Goal' : 'Objective'}
+                                </span>
+                                <span className="text-xs font-black uppercase text-white truncate">{previewObjective.name}</span>
+                            </div>
+                            <button onClick={() => setPreviewObjective(null)} className="p-1 hover:bg-white/10 rounded-full text-white/50 hover:text-white shrink-0">
+                                <X size={14} />
+                            </button>
+                        </div>
+                        <div className="flex gap-3">
+                            {previewObjective.previewImage && (
+                                <div className="w-20 h-16 rounded-lg overflow-hidden border border-white/10 bg-black shrink-0">
+                                    <Img src={previewObjective.previewImage} alt={previewObjective.name} className="w-full h-full object-cover" />
+                                </div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                                <p className="text-[10px] text-white/70 leading-relaxed line-clamp-2">{previewObjective.desc || 'No description available.'}</p>
+                            </div>
+                        </div>
+                        <div className="mt-2.5 flex gap-2">
+                            <button
+                                onClick={() => {
+                                    if (toggleDetailedObj) toggleDetailedObj(previewObjective.id);
+                                }}
+                                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1 ${
+                                    checkedObjectives.includes(previewObjective.id)
+                                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                        : 'bg-white/10 hover:bg-white/20 text-white'
+                                }`}
+                            >
+                                {checkedObjectives.includes(previewObjective.id) ? '✓ Completed' : 'Mark as Completed'}
+                            </button>
+                            <button
+                                onClick={() => setPreviewObjective(null)}
+                                className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold rounded-lg"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                )}
+            </div>
+        );
+    };
+
     const renderMapArea = (interactive: boolean) => (
         <div
             className="absolute inset-0 overflow-hidden touch-none rounded-2xl md:rounded-[2rem] overscroll-contain select-none [container-type:size]"
@@ -1465,6 +1727,7 @@ export const TacticalBlueprint = ({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
             onPointerLeave={handlePointerUp}
             onDoubleClick={handleDoubleClick}
         >
@@ -1488,11 +1751,8 @@ export const TacticalBlueprint = ({
             <div className="absolute inset-0 pointer-events-none z-10 shadow-[inset_0_0_60px_rgba(0,0,0,0.85)] rounded-2xl md:rounded-[2rem]" />
 
             <div
+                data-map-pan="true"
                 className="absolute inset-0 w-full h-full flex items-center justify-center z-10"
-                style={{
-                    transform: `translate(${pan.x}px, ${pan.y}px)`,
-                    transition: isPanning ? 'none' : 'transform 0.1s ease-out'
-                }}
             >
                 <div
                     id={interactive ? "blueprint-map-canvas" : "blueprint-map-canvas-preview"}
@@ -1545,8 +1805,6 @@ export const TacticalBlueprint = ({
                         setDraggedElement(null);
                     }}
                     style={{
-                        transform: `scale(${scale})`,
-                        transition: isPanning ? 'none' : 'transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1)',
                         width: 'auto',
                         height: 'auto',
                         flexShrink: 0
@@ -1622,7 +1880,7 @@ export const TacticalBlueprint = ({
                     )}
 
                     {isSuperadmin && interactive && displayImage && (
-                        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 bg-black/95 backdrop-blur-md border border-white/10 rounded-xl p-1.5 shadow-2xl z-40 pointer-events-auto flex-wrap justify-center">
+                        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 origin-bottom flex items-center gap-2 bg-black/95 backdrop-blur-md border border-white/10 rounded-xl p-1.5 shadow-2xl z-40 pointer-events-auto flex-wrap justify-center" style={{ transform: 'scale(var(--marker-scale, 1))' }}>
                             <button
                                 onClick={(e) => {
                                     e.stopPropagation();
@@ -1788,7 +2046,6 @@ export const TacticalBlueprint = ({
 
                         {/* Unified Floor Objects (Entry Points & Objectives & POIs) */}
                         {(interactive || showFloorObjects || isSuperadmin) && floorItems.map((item, itemIdx) => {
-                            const compScale = interactive ? Math.max(0.65, 1 / scale) : 1;
                             const isEp = item.itemType === 'entryPoint';
                             const isSelectedEp = isEp && selectedEntryPointId === item.rawId;
                             const isObjCompleted = !isEp && item.isCompleted;
@@ -1800,13 +2057,13 @@ export const TacticalBlueprint = ({
                             return (
                                 <div
                                     key={`floor-item-${item.itemType}-${item.rawId || item.id}-${itemIdx}`}
-                                    className={`absolute pointer-events-auto p-3 -m-3 transition-transform duration-75 touch-none select-none ${isSuperadmin ? (isThisItemDragged ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'} ${
+                                    className={`absolute pointer-events-auto p-3 touch-none select-none ${isSuperadmin ? (isThisItemDragged ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'} ${
                                         isPreviewActive || isThisItemDragged ? 'z-[95]' : 'z-50'
                                     }`}
                                     style={{
                                         left: `${posX}%`,
                                         top: `${posY}%`,
-                                        transform: `translate(-50%, -50%) scale(${isThisItemDragged ? compScale * 1.15 : compScale})`
+                                        transform: `translate(-50%, -50%) scale(calc(var(--marker-scale, 1) * ${isThisItemDragged ? 1.15 : 1}))`
                                     }}
                                     onPointerDown={(e) => {
                                         if (!isSuperadmin) return;
@@ -1942,266 +2199,9 @@ export const TacticalBlueprint = ({
                                             renderCustomIcon(item.icon || 'flag', isSmallWindow ? 12 : 14)
                                         )}
                                     </button>
-
-                                    {/* Desktop Pin Preview Popup - Bounds aware */}
-                                    {!isSmallWindow && isPreviewActive && (
-                                        <div 
-                                            className={`absolute w-72 bg-[#0c0d12]/98 backdrop-blur-xl border border-white/20 rounded-xl shadow-2xl overflow-hidden ${interactive ? 'z-[100]' : 'z-30'} animate-fadeIn pointer-events-auto ${
-                                                item.y < 35 ? 'top-10' : 'bottom-10'
-                                            } ${
-                                                item.x < 25 ? 'left-0' : item.x > 75 ? 'right-0' : 'left-1/2 -translate-x-1/2'
-                                            }`}
-                                        >
-                                            <div className="flex justify-between items-center px-3 py-2 bg-white/5 border-b border-white/10">
-                                                <div className="flex items-center gap-1.5 truncate">
-                                                    <span className={`p-1 rounded ${
-                                                        isEp ? 'bg-emerald-500/20 text-emerald-400' 
-                                                        : item.itemType === 'poi'
-                                                            ? item.poiType === 'suspect' ? 'bg-red-500/20 text-red-400' : 'bg-emerald-500/20 text-emerald-400'
-                                                            : 'bg-white/5'
-                                                    }`}>
-                                                        {isEp ? <Flag size={12} /> : item.itemType === 'poi' ? (item.poiType === 'suspect' ? <Skull size={12} /> : <User size={12} />) : renderCustomIcon(item.icon || 'flag', 12)}
-                                                    </span>
-                                                    <span className="text-xs font-black uppercase text-white truncate">{item.name}</span>
-                                                    {item.itemType === 'poi' && (
-                                                        <span className={`text-[8px] font-mono uppercase px-1.5 py-0.5 rounded font-bold border ${item.poiType === 'suspect' ? 'bg-red-500/10 border-red-500/30 text-red-400' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'}`}>
-                                                            {item.poiType === 'suspect' ? 'Suspect' : 'Civilian'}
-                                                        </span>
-                                                    )}
-                                                    <span className="text-[8px] font-mono text-blue-300 bg-blue-500/10 border border-blue-500/25 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                                                        <Layers size={9} /> {item.floorName || `Floor ${item.floor + 1}`}
-                                                    </span>
-                                                </div>
-                                                <button
-                                                    onClick={() => isEp ? setPreviewPoint(null) : setPreviewObjective(null)}
-                                                    className="text-white/40 hover:text-white p-0.5"
-                                                >
-                                                    <X size={14} />
-                                                </button>
-                                            </div>
-
-                                            {item.previewImage ? (
-                                                <div className="aspect-video bg-black/40 border-b border-white/10 relative">
-                                                    <Img src={item.previewImage} alt={item.name} className="w-full h-full object-cover" />
-                                                </div>
-                                            ) : (
-                                                <div className="aspect-video bg-white/5 flex flex-col items-center justify-center border-b border-white/10 text-white/30 font-mono text-[10px]">
-                                                    <Crosshair size={28} className="text-white/10 mb-1" />
-                                                    No Preview Image
-                                                </div>
-                                            )}
-
-                                             <div className="p-3 space-y-2.5 text-left">
-                                                {item.itemType === 'poi' && (
-                                                    <div className="grid grid-cols-2 gap-2 text-[9px] font-mono bg-white/5 p-2 rounded-lg border border-white/5">
-                                                        <div><span className="text-white/40">Status:</span> <strong className={item.poiType === 'suspect' ? 'text-red-400' : 'text-emerald-400'}>{item.threatLevel?.toUpperCase() || (item.poiType === 'suspect' ? 'HOSTILE' : 'CIVILIAN')}</strong></div>
-                                                        <div><span className="text-white/40">Floor:</span> <strong className="text-blue-300">{item.floorName || `Level ${item.floor + 1}`}</strong></div>
-                                                        {item.raw?.sex && <div><span className="text-white/40">Sex:</span> <span className="text-white">{item.raw.sex}</span></div>}
-                                                        {item.raw?.dob && <div><span className="text-white/40">DOB:</span> <span className="text-white">{item.raw.dob}</span></div>}
-                                                    </div>
-                                                )}
-                                                <p className="text-[10px] text-white/60 leading-normal text-left">{item.desc || (language === 'de' ? 'Keine Beschreibung vorhanden.' : 'No description available.')}</p>
-                                                
-                                                {/* Superadmin Upload Section for Objectives & POIs */}
-                                                {!isEp && isSuperadmin && (
-                                                    <div className="pt-2 border-t border-white/5 space-y-1.5 text-left">
-                                                        <span className="text-[8px] font-bold text-yellow-500 uppercase tracking-wider block">Admin: Upload Preview Image</span>
-                                                        <div className="flex gap-1.5">
-                                                            <input 
-                                                                type="text" 
-                                                                placeholder="Image URL..." 
-                                                                className="flex-1 bg-black/45 border border-white/10 rounded px-1.5 py-1 text-[10px] text-white outline-none focus:border-yellow-500"
-                                                                value={item.previewImage || ''}
-                                                                onChange={(e) => {
-                                                                    const updatedMap = { ...map };
-                                                                    if (item.itemType === 'poi') {
-                                                                        const targetList = item.poiType === 'suspect' ? 'suspects' : 'civilians';
-                                                                        if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
-                                                                        updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any) => {
-                                                                            if (it.id === item.rawId || it.name === item.name) return { ...it, image: e.target.value };
-                                                                            return it;
-                                                                        });
-                                                                    } else {
-                                                                        updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any) => {
-                                                                            if (it.id === item.rawId) return { ...it, previewImage: e.target.value };
-                                                                            return it;
-                                                                        });
-                                                                    }
-                                                                    if (onUpdateMap) onUpdateMap(updatedMap);
-                                                                    setPreviewObjective({ ...previewObjective, previewImage: e.target.value });
-                                                                }}
-                                                            />
-                                                            <label className="px-2 py-1 bg-yellow-550 hover:bg-yellow-500 rounded cursor-pointer text-[9px] text-black font-bold flex items-center justify-center shrink-0 border border-yellow-500/30">
-                                                                <span>Upload</span>
-                                                                <input 
-                                                                    type="file" accept="image/*" className="hidden"
-                                                                    onChange={(e) => {
-                                                                        const file = e.target.files?.[0];
-                                                                        if (file) {
-                                                                            const r = new FileReader();
-                                                                            r.onload = (ev) => {
-                                                                                const result = ev.target?.result as string;
-                                                                                const updatedMap = { ...map };
-                                                                                if (item.itemType === 'poi') {
-                                                                                    const targetList = item.poiType === 'suspect' ? 'suspects' : 'civilians';
-                                                                                    if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
-                                                                                    updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any) => {
-                                                                                        if (it.id === item.rawId || it.name === item.name) return { ...it, image: result };
-                                                                                        return it;
-                                                                                    });
-                                                                                } else {
-                                                                                    updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map((it: any) => {
-                                                                                        if (it.id === item.rawId) return { ...it, previewImage: result };
-                                                                                        return it;
-                                                                                    });
-                                                                                }
-                                                                                if (onUpdateMap) onUpdateMap(updatedMap);
-                                                                                setPreviewObjective({ ...previewObjective, previewImage: result });
-                                                                            };
-                                                                            r.readAsDataURL(file);
-                                                                        }
-                                                                    }}
-                                                                />
-                                                            </label>
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Action Button */}
-                                                {isEp ? (
-                                                    <button
-                                                        onClick={() => {
-                                                            setSelectedEntryPointId(item.rawId);
-                                                            saveUserPreferences({ selectedEntryPointId: item.rawId });
-                                                            setPreviewPoint(null);
-                                                        }}
-                                                        className={`w-full py-2 text-[11px] font-black uppercase tracking-wider rounded-lg transition-colors ${
-                                                            isSelectedEp ? 'bg-emerald-600 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-black'
-                                                        }`}
-                                                    >
-                                                        {isSelectedEp ? '✓ Selected Entry Point' : 'Select as Entry Point'}
-                                                    </button>
-                                                ) : (
-                                                    <button
-                                                        onClick={() => {
-                                                            if (toggleDetailedObj) toggleDetailedObj(item.rawId);
-                                                        }}
-                                                        className={`w-full py-2 text-[10px] font-black uppercase tracking-wider rounded transition-colors ${
-                                                            isObjCompleted 
-                                                                ? 'bg-emerald-600 hover:bg-emerald-500 text-white' 
-                                                                : 'bg-white/10 hover:bg-white/20 text-white'
-                                                        }`}
-                                                    >
-                                                        {isObjCompleted ? '✓ Completed' : 'Mark as Completed'}
-                                                    </button>
-                                                )}
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
                             );
                         })}
-
-                        {/* Mobile / Small-Window Non-Clipping Preview HUD Card */}
-                        {isSmallWindow && (previewPoint || previewObjective) && (interactive && showFloorObjects) && (
-                            <div className={`absolute bottom-2 left-2 right-2 ${interactive ? 'z-[90]' : 'z-30'} bg-[#090a12]/95 backdrop-blur-2xl border border-white/20 rounded-2xl p-3 shadow-[0_10px_35px_rgba(0,0,0,0.95)] animate-fadeIn pointer-events-auto`}>
-                                {previewPoint && (
-                                    <div>
-                                        <div className="flex justify-between items-center pb-2 border-b border-white/10 mb-2">
-                                            <div className="flex items-center gap-2 truncate">
-                                                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0">
-                                                    <Flag size={10} /> Entry Point
-                                                </span>
-                                                <span className="text-xs font-black uppercase text-white truncate">{previewPoint.name}</span>
-                                            </div>
-                                            <button onClick={() => setPreviewPoint(null)} className="p-1 hover:bg-white/10 rounded-full text-white/50 hover:text-white shrink-0">
-                                                <X size={14} />
-                                            </button>
-                                        </div>
-                                        <div className="flex gap-3">
-                                            {previewPoint.previewImage && (
-                                                <div className="w-20 h-16 rounded-lg overflow-hidden border border-white/10 bg-black shrink-0">
-                                                    <Img src={previewPoint.previewImage} alt={previewPoint.name} className="w-full h-full object-cover" />
-                                                </div>
-                                            )}
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-[10px] text-white/70 leading-relaxed line-clamp-2">{getLocalizedEntryPointDesc(previewPoint, language) || (language === 'de' ? 'Keine Beschreibung vorhanden.' : 'No description available.')}</p>
-                                            </div>
-                                        </div>
-                                        <div className="mt-2.5 flex gap-2">
-                                            <button
-                                                onClick={() => {
-                                                    setSelectedEntryPointId(previewPoint.id);
-                                                    saveUserPreferences({ selectedEntryPointId: previewPoint.id });
-                                                    setPreviewPoint(null);
-                                                }}
-                                                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1 ${
-                                                    selectedEntryPointId === previewPoint.id
-                                                        ? 'bg-emerald-600 text-white'
-                                                        : 'bg-emerald-500 hover:bg-emerald-400 text-black'
-                                                }`}
-                                            >
-                                                {selectedEntryPointId === previewPoint.id ? '✓ Selected Entry Point' : 'Select as Entry Point'}
-                                            </button>
-                                            <button
-                                                onClick={() => setPreviewPoint(null)}
-                                                className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold rounded-lg"
-                                            >
-                                                Close
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {previewObjective && (
-                                    <div>
-                                        <div className="flex justify-between items-center pb-2 border-b border-white/10 mb-2">
-                                            <div className="flex items-center gap-2 truncate">
-                                                <span className={`px-2 py-0.5 rounded font-mono text-[9px] font-black uppercase tracking-wider flex items-center gap-1 shrink-0 ${
-                                                    previewObjective.type === 'main' ? 'bg-red-500/20 text-red-400' : 'bg-orange-500/20 text-orange-400'
-                                                }`}>
-                                                    <Target size={10} /> {previewObjective.type === 'main' ? 'Primary Goal' : 'Objective'}
-                                                </span>
-                                                <span className="text-xs font-black uppercase text-white truncate">{previewObjective.name}</span>
-                                            </div>
-                                            <button onClick={() => setPreviewObjective(null)} className="p-1 hover:bg-white/10 rounded-full text-white/50 hover:text-white shrink-0">
-                                                <X size={14} />
-                                            </button>
-                                        </div>
-                                        <div className="flex gap-3">
-                                            {previewObjective.previewImage && (
-                                                <div className="w-20 h-16 rounded-lg overflow-hidden border border-white/10 bg-black shrink-0">
-                                                    <Img src={previewObjective.previewImage} alt={previewObjective.name} className="w-full h-full object-cover" />
-                                                </div>
-                                            )}
-                                            <div className="flex-1 min-w-0">
-                                                <p className="text-[10px] text-white/70 leading-relaxed line-clamp-2">{previewObjective.desc || 'No description available.'}</p>
-                                            </div>
-                                        </div>
-                                        <div className="mt-2.5 flex gap-2">
-                                            <button
-                                                onClick={() => {
-                                                    if (toggleDetailedObj) toggleDetailedObj(previewObjective.id);
-                                                }}
-                                                className={`flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-1 ${
-                                                    checkedObjectives.includes(previewObjective.id)
-                                                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                                        : 'bg-white/10 hover:bg-white/20 text-white'
-                                                }`}
-                                            >
-                                                {checkedObjectives.includes(previewObjective.id) ? '✓ Completed' : 'Mark as Completed'}
-                                            </button>
-                                            <button
-                                                onClick={() => setPreviewObjective(null)}
-                                                className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white text-[10px] font-bold rounded-lg"
-                                            >
-                                                Close
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
 
                         {/* Other squad member proposed markers rendering */}
                         {activeSquad && Object.entries(squadRoutes.proposals || {}).map(([opName, opMarkers]: any, index) => {
@@ -2256,10 +2256,6 @@ export const TacticalBlueprint = ({
                     {interactive && (
                         <div
                             className={`absolute inset-0 z-20 touch-none ${activeTool === 'pan' ? 'cursor-grab' : 'cursor-crosshair'}`}
-                            onPointerDown={handlePointerDown}
-                            onPointerMove={handlePointerMove}
-                            onPointerUp={handlePointerUp}
-                            onPointerLeave={handlePointerUp}
                             onClick={(e) => {
                                 // The canvas around this layer listens too and would set the point twice.
                                 e.stopPropagation();
@@ -2269,6 +2265,8 @@ export const TacticalBlueprint = ({
                     )}
                 </div>
             </div>
+            {(interactive || showFloorObjects || isSuperadmin) && interactive === isFullscreen && renderItemPopup()}
+            {interactive && renderItemCard(true)}
             {/* Hidden Inputs for Direct Canvas Background Uploads */}
             <input 
                 id="canvas-floor-file-upload" type="file" accept="image/*" className="hidden"
@@ -2396,7 +2394,7 @@ export const TacticalBlueprint = ({
                         {blueprints.map((bp, idx) => (
                             <div key={`bp-tab-${bp.name || 'floor'}-${idx}`} className="flex items-center shrink-0">
                                 <button
-                                    onClick={() => { handleFloorChange(idx); setScale(1); setPan({ x: 0, y: 0 }); }}
+                                    onClick={() => { handleFloorChange(idx); mapView.reset(); }}
                                     className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase rounded-lg transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
                                         activeFloor === idx
                                             ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]'
@@ -2578,6 +2576,7 @@ export const TacticalBlueprint = ({
                                     <button
                                         key={`chip-${item.id}-${itemIdx}`}
                                         onClick={() => {
+                                            if (!isPreview) mapView.reveal(item.x, item.y);
                                             if (isEp) {
                                                 setPreviewObjective(null);
                                                 setPreviewPoint(previewPoint?.id === item.rawId ? null : item.raw);
@@ -2613,13 +2612,13 @@ export const TacticalBlueprint = ({
 
                 {/* Floating Fullscreen / Planner Controls */}
                 <div className="absolute top-3 right-3 z-30 pointer-events-auto flex items-center gap-2">
-                    {scale !== 1 && (
+                    {mapView.isZoomed && (
                         <button
-                            onClick={() => { setScale(1); setPan({ x: 0, y: 0 }); }}
+                            onClick={() => { mapView.reset(); }}
                             className="px-2.5 py-1.5 bg-black/80 hover:bg-black text-amber-300 hover:text-amber-200 border border-amber-500/30 rounded-xl text-[10px] font-mono font-bold uppercase tracking-wider backdrop-blur-md shadow-xl transition-all cursor-pointer flex items-center gap-1.5"
                             title="Reset Zoom & Pan"
                         >
-                            <span>{Math.round(scale * 100)}%</span>
+                            <span ref={mapView.labelRef} />
                             <span className="text-white/40">|</span>
                             <span>Reset</span>
                         </button>
@@ -2643,6 +2642,8 @@ export const TacticalBlueprint = ({
                     </div>
                 </div>
             </div>
+
+            {!isFullscreen && renderItemCard(false)}
 
             {/* Interactive Editor Modal */}
             {isFullscreen && (
@@ -2920,7 +2921,7 @@ export const TacticalBlueprint = ({
 
                     {/* Goals Overlay Panel */}
                     {(showObjectives && showFloorObjects) && (
-                        <div className={`absolute top-20 left-4 ${
+                        <div data-map-panel="true" onTransitionEnd={mapView.apply} className={`absolute top-20 left-4 ${
                             isMainOpen 
                                 ? 'w-80 lg:w-96 max-h-[50vh] rounded-2xl' 
                                 : 'w-auto rounded-xl'
@@ -3721,21 +3722,21 @@ export const TacticalBlueprint = ({
                         </button>
                         <div className="w-8 h-px bg-white/15 my-0.5" />
                         <button 
-                            onClick={() => { setScale(1); setPan({ x: 0, y: 0 }); }} 
+                            onClick={() => { mapView.reset(); }} 
                             className="w-12 h-12 flex items-center justify-center bg-black/85 backdrop-blur border border-white/20 rounded-full text-white font-black text-xs shadow-xl hover:bg-white/10 active:scale-95 transition-all"
                             title="Reset zoom & view"
                         >
                             R
                         </button>
                         <button 
-                            onClick={() => setScale(s => Math.min(s + 0.4, 5))} 
+                            onClick={() => mapView.zoomBy(1.4)} 
                             className="w-12 h-12 flex items-center justify-center bg-black/85 backdrop-blur border border-white/20 rounded-full text-white shadow-xl hover:bg-white/10 active:scale-95 transition-all"
                             title="Zoom in"
                         >
                             <ZoomIn size={18} />
                         </button>
                         <button 
-                            onClick={() => setScale(s => Math.max(s - 0.4, 0.5))} 
+                            onClick={() => mapView.zoomBy(1 / 1.4)} 
                             className="w-12 h-12 flex items-center justify-center bg-black/85 backdrop-blur border border-white/20 rounded-full text-white shadow-xl hover:bg-white/10 active:scale-95 transition-all"
                             title="Verkleinern"
                         >
