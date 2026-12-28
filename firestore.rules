@@ -1,0 +1,581 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'franzmichaelb@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    function isOptStrList(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxLen &&
+        (data[field].size() == 0 || data[field][0] is string)
+      );
+    }
+
+    function isOptMapList(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxLen &&
+        (data[field].size() == 0 || data[field][0] is map)
+      );
+    }
+
+    function isOptMap(data, field) {
+      return !(field in data) || (data[field] is map);
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidCatalogConfig(data) {
+      return data.keys().hasAll(['dlcs', 'updatedAt'])
+        && data.keys().hasOnly(['dlcs', 'deletedBaseMapIds', 'deletedBaseWeaponIds', 'deletedBaseAttachmentIds', 'clientUpdatedAt', 'updatedAt'])
+        && data.dlcs is list
+        && data.dlcs.size() >= 1
+        && data.dlcs.size() <= 50
+        && data.dlcs[0] is map
+        && isOptStrList(data, 'deletedBaseMapIds', 500)
+        && isOptStrList(data, 'deletedBaseWeaponIds', 500)
+        && isOptStrList(data, 'deletedBaseAttachmentIds', 500)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLoadoutOptions(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly(['headwearOptions', 'armorOptions', 'utilitiesOptions', 'clientUpdatedAt', 'updatedAt'])
+        && isOptMapList(data, 'headwearOptions', 300)
+        && isOptMapList(data, 'armorOptions', 300)
+        && isOptMapList(data, 'utilitiesOptions', 300)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMap(data, mapId) {
+      return data.keys().hasAll(['id', 'name', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'game', 'name', 'codename', 'dlc', 'size', 'image', 'imagePosition',
+          'situation', 'situation_en', 'situation_de',
+          'suspects', 'suspects_en', 'suspects_de',
+          'info', 'info_en', 'info_de',
+          'secrets', 'secrets_en', 'secrets_de',
+          'locations', 'locations_en', 'locations_de', 'notes',
+          'plans', 'planAImage', 'planBImage', 'blue1Image', 'blue2Image',
+          'blueprints', 'entryPoints', 'mapObjectivesDetails', 'poi',
+          'breakingNews', 'recommendedLoadout', 'tacticalDrawings',
+          'screenshots', 'media', 'objectives', 'audioLogs',
+          'clientUpdatedAt', 'updatedAt'
+        ])
+        && data.id == mapId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('game' in data) || (data.game in ['ron', 'pubg']))
+        && isOptStr(data, 'codename', 120)
+        && isOptStr(data, 'dlc', 80)
+        && isOptStr(data, 'size', 40)
+        && isOptStr(data, 'image', 900000)
+        && isOptStr(data, 'imagePosition', 60)
+        && isOptStr(data, 'situation', 15000)
+        && isOptStr(data, 'situation_en', 15000)
+        && isOptStr(data, 'situation_de', 15000)
+        && isOptStr(data, 'suspects', 15000)
+        && isOptStr(data, 'suspects_en', 15000)
+        && isOptStr(data, 'suspects_de', 15000)
+        && isOptStr(data, 'info', 15000)
+        && isOptStr(data, 'info_en', 15000)
+        && isOptStr(data, 'info_de', 15000)
+        && isOptStr(data, 'secrets', 15000)
+        && isOptStr(data, 'secrets_en', 15000)
+        && isOptStr(data, 'secrets_de', 15000)
+        && isOptStr(data, 'locations', 15000)
+        && isOptStr(data, 'locations_en', 15000)
+        && isOptStr(data, 'locations_de', 15000)
+        && isOptStr(data, 'notes', 15000)
+        && isOptStrList(data, 'plans', 30)
+        && isOptStr(data, 'planAImage', 900000)
+        && isOptStr(data, 'planBImage', 900000)
+        && isOptStr(data, 'blue1Image', 900000)
+        && isOptStr(data, 'blue2Image', 900000)
+        && isOptMapList(data, 'blueprints', 30)
+        && isOptMapList(data, 'entryPoints', 100)
+        && isOptMapList(data, 'mapObjectivesDetails', 150)
+        && isOptMap(data, 'poi')
+        && isOptMap(data, 'breakingNews')
+        && isOptMap(data, 'recommendedLoadout')
+        && isOptMap(data, 'tacticalDrawings')
+        && isOptStrList(data, 'screenshots', 50)
+        && isOptStrList(data, 'media', 50)
+        && isOptStrList(data, 'objectives', 50)
+        && isOptMapList(data, 'audioLogs', 50)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidWeapon(data, weaponId) {
+      return data.keys().hasAll(['id', 'name', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'game', 'name', 'category', 'cat', 'pubgCategory', 'type',
+          'caliber', 'capacity', 'image', 'desc', 'desc_en', 'desc_de',
+          'tactical', 'tactical_de', 'maps', 'skins', 'damage', 'fireRate', 'range',
+          'stability', 'reloadSpeed', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && data.id == weaponId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && (!('game' in data) || (data.game in ['ron', 'pubg']))
+        && isOptStr(data, 'category', 60)
+        && isOptStr(data, 'cat', 60)
+        && isOptStr(data, 'pubgCategory', 60)
+        && isOptStr(data, 'type', 80)
+        && isOptStr(data, 'caliber', 80)
+        && isOptStr(data, 'capacity', 80)
+        && isOptStr(data, 'image', 900000)
+        && isOptStr(data, 'desc', 15000)
+        && isOptStr(data, 'desc_en', 15000)
+        && isOptStr(data, 'desc_de', 15000)
+        && isOptStr(data, 'tactical', 15000)
+        && isOptStr(data, 'tactical_de', 15000)
+        && isOptStrList(data, 'maps', 50)
+        && isOptMapList(data, 'skins', 200)
+        && isOptNum(data, 'damage')
+        && isOptNum(data, 'fireRate')
+        && isOptNum(data, 'range')
+        && isOptNum(data, 'stability')
+        && isOptNum(data, 'reloadSpeed')
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidVehicle(data, vehicleId) {
+      return data.keys().hasAll(['id', 'name', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'game', 'name', 'type', 'speed', 'capacity', 'image', 'images',
+          'desc', 'desc_en', 'desc_de', 'tactical', 'tactical_de', 'maps', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && data.id == vehicleId
+        && (!('game' in data) || (data.game == 'pubg'))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptStr(data, 'type', 80)
+        && isOptStr(data, 'speed', 60)
+        && isOptStr(data, 'capacity', 60)
+        && isOptStr(data, 'image', 900000)
+        && isOptStrList(data, 'images', 30)
+        && isOptStr(data, 'desc', 15000)
+        && isOptStr(data, 'desc_en', 15000)
+        && isOptStr(data, 'desc_de', 15000)
+        && isOptStr(data, 'tactical', 15000)
+        && isOptStr(data, 'tactical_de', 15000)
+        && isOptStrList(data, 'maps', 50)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAttachment(data, attId) {
+      return data.keys().hasAll(['id', 'name', 'weaponId', 'slot', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'weaponId', 'slot', 'image', 'clientUpdatedAt', 'updatedAt'])
+        && data.id == attId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.weaponId is string && data.weaponId.size() >= 1 && data.weaponId.size() <= 128
+        && data.slot is string && data.slot.size() >= 1 && data.slot.size() <= 60
+        && isOptStr(data, 'image', 900000)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPubgLockerItem(data, itemId) {
+      return data.keys().hasAll(['id', 'name', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'categoryKey', 'categoryGroup', 'group',
+          'categoryLabel', 'level', 'rarity', 'unlockType', 'image', 'lobbyImage',
+          'images', 'description', 'description_de', 'unlockedBy', 'crate', 'releaseYear',
+          'pubgItemsUrl', 'variants', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && data.id == itemId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptStr(data, 'category', 80)
+        && isOptStr(data, 'categoryKey', 60)
+        && isOptStr(data, 'categoryGroup', 40)
+        && isOptStr(data, 'group', 40)
+        && isOptStr(data, 'categoryLabel', 80)
+        && isOptNum(data, 'level')
+        && isOptStr(data, 'rarity', 40)
+        && isOptStr(data, 'unlockType', 40)
+        && isOptStr(data, 'image', 900000)
+        && isOptStr(data, 'lobbyImage', 900000)
+        && isOptStrList(data, 'images', 30)
+        && isOptStr(data, 'description', 5000)
+        && isOptStr(data, 'description_de', 5000)
+        && isOptStr(data, 'unlockedBy', 500)
+        && isOptStr(data, 'crate', 160)
+        && isOptStr(data, 'releaseYear', 20)
+        && isOptStr(data, 'pubgItemsUrl', 500)
+        && isOptStrList(data, 'variants', 40)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRonLockerItem(data, itemId) {
+      return data.keys().hasAll(['id', 'name', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'categoryKey', 'unlockType',
+          'unlockedBy', 'mission', 'description', 'image', 'images',
+          'variants', 'clientUpdatedAt', 'updatedAt'
+        ])
+        && data.id == itemId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptStr(data, 'category', 60)
+        && isOptStr(data, 'categoryKey', 60)
+        && isOptStr(data, 'unlockType', 40)
+        && isOptStr(data, 'unlockedBy', 500)
+        && isOptStr(data, 'mission', 160)
+        && isOptStr(data, 'description', 5000)
+        && isOptStr(data, 'image', 900000)
+        && isOptStrList(data, 'images', 30)
+        && isOptStrList(data, 'variants', 40)
+        && isOptNum(data, 'clientUpdatedAt')
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // --- CONNECTION PROBE ---
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- ADMIN REGISTRY ---
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create, update: if isValidId(userId) && isAdmin()
+        && incoming().keys().hasAll(['uid', 'role', 'createdAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && incoming().uid == userId
+        && incoming().role == 'superadmin'
+        && incoming().createdAt is timestamp;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // --- GLOBAL PUBLIC CATALOG (Non-PII, Live-Synced to All Visitors) ---
+    match /publicCatalog/config {
+      allow get: if true;
+      allow create: if isAdmin() && isValidCatalogConfig(incoming());
+      allow update: if isAdmin() && isValidCatalogConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['dlcs', 'deletedBaseMapIds', 'deletedBaseWeaponIds', 'deletedBaseAttachmentIds', 'clientUpdatedAt', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /publicCatalog/loadoutOptions {
+      allow get: if true;
+      allow create: if isAdmin() && isValidLoadoutOptions(incoming());
+      allow update: if isAdmin() && isValidLoadoutOptions(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['headwearOptions', 'armorOptions', 'utilitiesOptions', 'clientUpdatedAt', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /publicMaps/{mapId} {
+      allow read: if true;
+      allow create: if isValidId(mapId) && isAdmin() && isValidMap(incoming(), mapId);
+      allow update: if isValidId(mapId) && isAdmin() && isValidMap(incoming(), mapId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'game', 'name', 'codename', 'dlc', 'size', 'image', 'imagePosition',
+          'situation', 'situation_en', 'situation_de',
+          'suspects', 'suspects_en', 'suspects_de',
+          'info', 'info_en', 'info_de',
+          'secrets', 'secrets_en', 'secrets_de',
+          'locations', 'locations_en', 'locations_de', 'notes',
+          'plans', 'planAImage', 'planBImage', 'blue1Image', 'blue2Image',
+          'blueprints', 'entryPoints', 'mapObjectivesDetails', 'poi',
+          'breakingNews', 'recommendedLoadout', 'tacticalDrawings',
+          'screenshots', 'media', 'objectives', 'audioLogs',
+          'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(mapId) && isAdmin();
+    }
+
+    match /publicWeapons/{weaponId} {
+      allow read: if true;
+      allow create: if isValidId(weaponId) && isAdmin() && isValidWeapon(incoming(), weaponId);
+      allow update: if isValidId(weaponId) && isAdmin() && isValidWeapon(incoming(), weaponId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'game', 'name', 'category', 'cat', 'pubgCategory', 'type',
+          'caliber', 'capacity', 'image', 'desc', 'desc_en', 'desc_de',
+          'tactical', 'tactical_de', 'maps', 'skins', 'damage', 'fireRate', 'range',
+          'stability', 'reloadSpeed', 'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(weaponId) && isAdmin();
+    }
+
+    match /publicVehicles/{vehicleId} {
+      allow read: if true;
+      allow create: if isValidId(vehicleId) && isAdmin() && isValidVehicle(incoming(), vehicleId);
+      allow update: if isValidId(vehicleId) && isAdmin() && isValidVehicle(incoming(), vehicleId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'game', 'name', 'type', 'speed', 'capacity', 'image', 'images',
+          'desc', 'desc_en', 'desc_de', 'tactical', 'tactical_de', 'maps', 'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(vehicleId) && isAdmin();
+    }
+
+    match /publicAttachments/{attId} {
+      allow read: if true;
+      allow create: if isValidId(attId) && isAdmin() && isValidAttachment(incoming(), attId);
+      allow update: if isValidId(attId) && isAdmin() && isValidAttachment(incoming(), attId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'weaponId', 'slot', 'image', 'clientUpdatedAt', 'updatedAt']);
+      allow delete: if isValidId(attId) && isAdmin();
+    }
+
+    match /publicLockerItems/{itemId} {
+      allow read: if true;
+      allow create: if isValidId(itemId) && isAdmin() && isValidPubgLockerItem(incoming(), itemId);
+      allow update: if isValidId(itemId) && isAdmin() && isValidPubgLockerItem(incoming(), itemId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'categoryKey', 'categoryGroup', 'group',
+          'categoryLabel', 'level', 'rarity', 'unlockType', 'image', 'lobbyImage',
+          'images', 'description', 'description_de', 'unlockedBy', 'crate', 'releaseYear',
+          'pubgItemsUrl', 'variants', 'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    match /publicRonLockerItems/{itemId} {
+      allow read: if true;
+      allow create: if isValidId(itemId) && isAdmin() && isValidRonLockerItem(incoming(), itemId);
+      allow update: if isValidId(itemId) && isAdmin() && isValidRonLockerItem(incoming(), itemId)
+        && incoming().id == existing().id
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'categoryKey', 'unlockType',
+          'unlockedBy', 'mission', 'description', 'image', 'images',
+          'variants', 'clientUpdatedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // --- OPERATORS AND SQUADS (signed-in players only) ---
+    function isValidCallsign(name) {
+      return name is string && name.matches('^[a-z0-9_]{3,24}$')
+        && !(name in ['admin', 'superadmin', 'superadminfortac', 'franzmichaelb']);
+    }
+
+    function linkOf(uid) {
+      return /databases/$(database)/documents/operatorLinks/$(uid);
+    }
+
+    function isOperator() {
+      return isVerified() && exists(linkOf(request.auth.uid));
+    }
+
+    function callsignOf(uid) {
+      return get(linkOf(uid)).data.callsign;
+    }
+
+    function squadOf(squadId) {
+      return get(/databases/$(database)/documents/squads/$(squadId)).data;
+    }
+
+    function inboxItem(uid, itemId) {
+      return /databases/$(database)/documents/operatorInbox/$(uid)/items/$(itemId);
+    }
+
+    // One callsign per Google account. Both documents are created together and stay.
+    match /operatorLinks/{userId} {
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isVerified()
+        && incoming().keys().hasOnly(['callsign', 'updatedAt'])
+        && isValidCallsign(incoming().callsign)
+        && getAfter(/databases/$(database)/documents/operators/$(incoming().callsign)).data.uid == userId
+        && incoming().updatedAt == request.time;
+    }
+
+    match /operators/{callsign} {
+      function isValidOperator() {
+        return incoming().keys().hasOnly(['uid', 'progress', 'loadout', 'updatedAt'])
+          && incoming().uid == request.auth.uid
+          && isOptStr(incoming(), 'progress', 60000)
+          && isOptStr(incoming(), 'loadout', 30000)
+          && incoming().updatedAt == request.time;
+      }
+      allow get: if isVerified();
+      allow list: if isOperator() && request.query.limit <= 30;
+      allow create: if isVerified() && isValidCallsign(callsign) && isValidOperator()
+        && !exists(linkOf(request.auth.uid))
+        && getAfter(linkOf(request.auth.uid)).data.callsign == callsign;
+      allow update: if isVerified() && existing().uid == request.auth.uid && isValidOperator();
+    }
+
+    // Contacts only appear after a request was accepted by its receiver.
+    match /operatorFriends/{userId}/list/{friendId} {
+      allow get, list: if isOwner(userId) && isVerified();
+      allow create: if isOperator() && incoming().keys().hasOnly(['callsign'])
+        && incoming().callsign == callsignOf(friendId)
+        && ((isOwner(userId) && exists(inboxItem(userId, 'friend_' + friendId)))
+          || (isOwner(friendId) && exists(inboxItem(friendId, 'friend_' + userId))));
+      allow delete: if isOwner(userId) && isVerified();
+    }
+
+    match /operatorInbox/{userId}/items/{itemId} {
+      function isFriendRequest(data) {
+        return data.type == 'friend_request' && itemId == 'friend_' + request.auth.uid
+          && data.keys().hasOnly(['type', 'from', 'fromUid', 'createdAt']);
+      }
+      function isSquadMessage(data) {
+        return data.keys().hasOnly(['type', 'squadId', 'squadName', 'from', 'fromUid', 'createdAt'])
+          && isValidId(data.squadId)
+          && data.squadName == squadOf(data.squadId).name
+          && ((data.type == 'squad_invite' && itemId == 'invite_' + data.squadId
+              && squadOf(data.squadId).leaderUid == request.auth.uid)
+            || (data.type == 'squad_request' && itemId == 'request_' + data.squadId + '_' + request.auth.uid
+              && squadOf(data.squadId).leaderUid == userId));
+      }
+      allow get: if isVerified() && (isOwner(userId) || resource.data.fromUid == request.auth.uid);
+      allow list: if isOwner(userId) && isVerified();
+      allow create: if isOperator() && userId != request.auth.uid
+        && exists(linkOf(userId))
+        && incoming().fromUid == request.auth.uid
+        && incoming().from == callsignOf(request.auth.uid)
+        && incoming().createdAt == request.time
+        && (isFriendRequest(incoming()) || isSquadMessage(incoming()));
+      allow delete: if isOwner(userId) && isVerified();
+    }
+
+    match /squads/{squadId} {
+      function isLeader() {
+        return isVerified() && existing().leaderUid == request.auth.uid;
+      }
+      function changesOnly(fields) {
+        return incoming().diff(existing()).affectedKeys().hasOnly(fields) && incoming().updatedAt == request.time;
+      }
+      // Exactly one person is added at the end, and there is an invitation or a request for that person.
+      function addsMember() {
+        let joined = incoming().memberUids[incoming().memberUids.size() - 1];
+        return incoming().memberUids.size() <= 5
+          && !(joined in existing().memberUids)
+          && incoming().memberUids == existing().memberUids.concat([joined])
+          && incoming().members == existing().members.concat([callsignOf(joined)])
+          && ((joined == request.auth.uid && exists(inboxItem(joined, 'invite_' + squadId)))
+            || (isLeader() && exists(inboxItem(request.auth.uid, 'request_' + squadId + '_' + joined))));
+      }
+      function removesMember(gone) {
+        return gone != existing().leaderUid
+          && gone in existing().memberUids
+          && incoming().memberUids == existing().memberUids.removeAll([gone])
+          && incoming().members == existing().members.removeAll([callsignOf(gone)]);
+      }
+      function removedMember() {
+        return existing().memberUids.removeAll(incoming().memberUids)[0];
+      }
+
+      allow get, list: if isOperator();
+      allow create: if isOperator() && isValidId(squadId)
+        && incoming().keys().hasOnly(['name', 'leader', 'leaderUid', 'members', 'memberUids', 'nextMissionMapId', 'updatedAt'])
+        && incoming().name is string && incoming().name.size() >= 3 && incoming().name.size() <= 40
+        && incoming().leaderUid == request.auth.uid
+        && incoming().leader == callsignOf(request.auth.uid)
+        && incoming().memberUids == [request.auth.uid]
+        && incoming().members == [incoming().leader]
+        && incoming().nextMissionMapId == null
+        && incoming().updatedAt == request.time;
+      allow update: if isOperator() && (
+        (isLeader() && changesOnly(['nextMissionMapId', 'updatedAt'])
+          && (incoming().nextMissionMapId == null || isValidId(incoming().nextMissionMapId)))
+        || (changesOnly(['members', 'memberUids', 'updatedAt'])
+          && (addsMember() || ((isLeader() || removedMember() == request.auth.uid) && removesMember(removedMember())))));
+      allow delete: if isLeader();
+
+      function isMember() {
+        return isVerified() && request.auth.uid in squadOf(squadId).memberUids;
+      }
+      function isValidMarkers() {
+        return incoming().markers is string && incoming().markers.size() <= 200000
+          && isValidId(incoming().mapId) && incoming().updatedAt == request.time;
+      }
+
+      // Everyone in the squad sees every plan, but only draws the own one.
+      match /plans/{planId} {
+        allow get, list: if isMember();
+        allow create, update: if isMember() && isValidMarkers()
+          && incoming().keys().hasOnly(['mapId', 'uid', 'callsign', 'markers', 'updatedAt'])
+          && incoming().uid == request.auth.uid
+          && incoming().callsign == callsignOf(request.auth.uid)
+          && planId == incoming().mapId + '__' + request.auth.uid;
+        allow delete: if isMember() && (existing().uid == request.auth.uid || squadOf(squadId).leaderUid == request.auth.uid);
+      }
+
+      // A proposal is written by its sender and answered by the owner of the plan.
+      match /revisions/{revisionId} {
+        allow get, list: if isMember();
+        allow create, update: if isMember() && isValidMarkers()
+          && incoming().keys().hasOnly(['mapId', 'from', 'fromUid', 'to', 'toUid', 'status', 'markers', 'updatedAt'])
+          && incoming().fromUid == request.auth.uid
+          && incoming().from == callsignOf(request.auth.uid)
+          && incoming().toUid in squadOf(squadId).memberUids
+          && incoming().to == callsignOf(incoming().toUid)
+          && incoming().status == 'pending'
+          && revisionId == incoming().mapId + '__' + request.auth.uid + '__' + incoming().toUid;
+        allow update: if isMember() && existing().toUid == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          && incoming().status in ['approved', 'rejected']
+          && incoming().updatedAt == request.time;
+        allow delete: if isMember() && (existing().fromUid == request.auth.uid || existing().toUid == request.auth.uid
+          || squadOf(squadId).leaderUid == request.auth.uid);
+      }
+    }
+
+    // --- PRIVATE OPERATOR DATA (Strictly Isolated Per Verified Owner) ---
+    match /artifacts/{artifactId}/users/{userId}/{collectionName}/{docId} {
+      allow get, list: if isValidId(artifactId) && isValidId(userId) && isOwner(userId) && isVerified();
+      allow create, update: if isValidId(artifactId) && isValidId(userId) && isValidId(collectionName) && isValidId(docId)
+        && isOwner(userId) && isVerified();
+      allow delete: if isValidId(artifactId) && isValidId(userId) && isValidId(collectionName) && isValidId(docId)
+        && isOwner(userId) && isVerified();
+    }
+  }
+}

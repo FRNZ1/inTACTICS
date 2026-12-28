@@ -1,22 +1,25 @@
-export const RON_WEAPONS = [
+import { IMAGE_FALLBACKS } from '../image_fallbacks';
+import { placeholderImage } from '../../lib/placeholder.js';
+
+const BASE_WEAPONS = [
     // --- ASSAULT RIFLES ---
     {
-        id: 'w_m4a1', category: 'primary', name: 'M4A1', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Schuss',
+        id: 'w_m4a1', category: 'primary', name: 'M4A1', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/7/7f/M4A1.png/320px-M4A1.png',
-        desc: 'Das M4A1 ist ein vollautomatisches Sturmgewehr, das sich durch hohe Modularität auszeichnet.',
-        tactical: 'Extrem vielseitig. Ideal für Einsätze mit gemischten Distanzen.'
+        desc: 'The M4A1 is a versatile full-auto assault rifle known for exceptional modularity and stability.',
+        tactical: 'Extremely well-balanced. Ideal for engagements across mixed tactical distances.'
     },
     {
-        id: 'w_mk18', category: 'primary', name: 'MK18', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Schuss',
+        id: 'w_mk18', category: 'primary', name: 'MK18', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/4/4b/MK18.png/320px-MK18.png',
-        desc: 'Eine kompaktere Version des M4A1, entwickelt für den Nahkampf (CQB).',
-        tactical: 'Viel führiger in extrem engen Umgebungen als das Standard M4A1.'
+        desc: 'A shortened, compact variant of the M4 platform tailored for close quarters battle (CQB).',
+        tactical: 'Significantly more maneuverable in confined interiors than standard carbines.'
     },
     {
-        id: 'w_arn180', category: 'primary', name: 'ARN-180', type: 'Assault Rifle', caliber: '.300 Blackout', capacity: '30 Schuss',
+        id: 'w_arn180', category: 'primary', name: 'ARN-180', type: 'Assault Rifle', caliber: '.300 Blackout', capacity: '30 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/7/7b/ARN-180.png/320px-ARN-180.png?dc189c',
-        desc: 'Ein modernes, kompaktes Sturmgewehr für spezielle Ballistik optimiert.',
-        tactical: 'Die .300 Blackout Munition macht diese Waffe perfekt für Schalldämpfer-Einsätze.'
+        desc: 'A modern, compact assault rifle optimized for specialized sub-sonic ballistic cartridges.',
+        tactical: 'The .300 Blackout caliber makes this weapon formidable for suppressed night-clearing operations.'
     },
 
     { id: 'arwc', cat: 'primary', name: 'ARWC', type: 'Assault Rifle' },
@@ -29,16 +32,16 @@ export const RON_WEAPONS = [
     { id: 'sr16', cat: 'primary', name: 'SR-16', type: 'Assault Rifle' },
 
     {
-        id: 'w_sa58', category: 'primary', name: 'SA-58 OSW', type: 'Assault Rifle', caliber: '7.62x51mm NATO', capacity: '20 Schuss',
+        id: 'w_sa58', category: 'primary', name: 'SA-58 OSW', type: 'Assault Rifle', caliber: '7.62x51mm NATO', capacity: '20 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/b/ba/SA-58.png/320px-SA-58.png',
-        desc: 'Eine moderne, gekürzte Version des klassischen FAL. Sehr schwer und enorm kraftvoll.',
-        tactical: 'Zerstört Holztüren und durchschlägt schwere Deckungen mit Leichtigkeit.'
+        desc: 'A shortened modern tactical version of the FAL battle rifle. Heavy with immense stopping power.',
+        tactical: 'Destroys wooden doors and punches cleanly through heavy environmental cover.'
     },
     {
-        id: 'w_g36c', category: 'primary', name: 'G36C', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Schuss',
+        id: 'w_g36c', category: 'primary', name: 'G36C', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/9/91/G36C.png/320px-G36C.png',
-        desc: 'Kompaktes deutsches Sturmgewehr aus Polymer, sehr leicht und zuverlässig.',
-        tactical: 'Gut kontrollierbarer Rückstoß, besonders bei Feuerstößen.'
+        desc: 'Compact German polymer assault carbine, lightweight and remarkably dependable.',
+        tactical: 'Easily controlled recoil curve, especially effective during short disciplined bursts.'
     },
 
     // --- Battle Rifle  ---
@@ -60,10 +63,10 @@ export const RON_WEAPONS = [
     { id: 'mp5a2', cat: 'primary', name: 'MP5A2', type: 'Submachine Gun' },
 
     {
-        id: 'w_mp5a3', category: 'primary', name: 'MP5A3', type: 'Submachine Gun', caliber: '9x19mm Parabellum', capacity: '30 Schuss',
+        id: 'w_mp5a3', category: 'primary', name: 'MP5A3', type: 'Submachine Gun', caliber: '9x19mm Parabellum', capacity: '30 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/2/23/MP5A3.png/320px-MP5A3.png',
-        desc: 'Die klassische SWAT-Maschinenpistole, berühmt für ihr Rollenverschluss-System.',
-        tactical: 'Die erste Wahl für Geiselsituationen ohne gepanzerte Feinde.'
+        desc: 'The iconic SWAT submachine gun, world-renowned for its roller-delayed blowback system.',
+        tactical: 'First choice for hostage rescue operations against unarmored threats.'
     },
 
     { id: 'mp5sd6', cat: 'primary', name: 'MP5SD6', type: 'Submachine Gun' },
@@ -72,24 +75,24 @@ export const RON_WEAPONS = [
     { id: 'ump9', cat: 'primary', name: 'UMP-9', type: 'Submachine Gun' },
 
     {
-        id: 'w_mpx', category: 'primary', name: 'MPX', type: 'Submachine Gun', caliber: '9x19mm Parabellum', capacity: '30 Schuss',
+        id: 'w_mpx', category: 'primary', name: 'MPX', type: 'Submachine Gun', caliber: '9x19mm Parabellum', capacity: '30 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/e/ef/MPX.png/320px-MPX.png',
-        desc: 'Moderne Maschinenpistole mit AR-15 ähnlichen Bedienelementen.',
-        tactical: 'Sehr schnelle Feuerrate und extrem wenig Rückstoß.'
+        desc: 'Modern submachine gun featuring familiar AR-15 ergonomics and quick cyclic rate.',
+        tactical: 'Rapid fire rate and minimal muzzle rise make target tracking effortless.'
     },
     {
-        id: 'w_ump45', category: 'primary', name: 'UMP-45', type: 'Submachine Gun', caliber: '.45 ACP', capacity: '25 Schuss',
+        id: 'w_ump45', category: 'primary', name: 'UMP-45', type: 'Submachine Gun', caliber: '.45 ACP', capacity: '25 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/d/d7/UMP-45.png/320px-UMP-45.png',
-        desc: 'Eine leichte Maschinenpistole mit großem Kaliber.',
-        tactical: 'Hohe Stoppwirkung gegen ungeschützte Ziele.'
+        desc: 'A rugged polymer submachine gun chambered in heavy-hitting .45 ACP.',
+        tactical: 'Massive immediate knockdown impact against unarmored assailants.'
     },
 
     // --- SHOTGUNS ---
     {
-        id: 'w_870cqb', category: 'primary', name: '870 CQB', type: 'Shotgun', caliber: '12 Gauge', capacity: '7 Schuss',
+        id: 'w_870cqb', category: 'primary', name: '870 CQB', type: 'Shotgun', caliber: '12 Gauge', capacity: '7 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/6/64/870_CQB.png/320px-870_CQB.png',
-        desc: 'Eine klassische, taktische Pump-Action Schrotflinte.',
-        tactical: 'Verheerend auf nächste Distanz. Nachladen dauert lange.'
+        desc: 'A time-tested tactical pump-action 12-gauge shotgun.',
+        tactical: 'Devastating at point-blank range. Manage tube reloads carefully behind solid cover.'
     },
 
     { id: 'b1301', cat: 'primary', name: 'B1301', type: 'Shotgun' },
@@ -102,32 +105,32 @@ export const RON_WEAPONS = [
 
     // --- LESS-THAN-LETHAL ---
     {
-        id: 'w_beanbag', category: 'primary', name: 'Beanbag Shotgun', type: 'Less-Lethal', caliber: '12 Gauge', capacity: '7 Schuss',
+        id: 'w_beanbag', category: 'primary', name: 'Beanbag Shotgun', type: 'Less-Lethal', caliber: '12 Gauge', capacity: '7 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/2/22/Beanbag_Shotgun.png/320px-Beanbag_Shotgun.png',
-        desc: 'Verschießt nicht-tödliche Beanbag-Geschosse.',
-        tactical: 'Achtung: Kopfschüsse sind tödlich! Auf Beine zielen.'
+        desc: 'Discharges non-lethal impact beanbag projectiles to subdue suspects.',
+        tactical: 'Warning: Headshots can be lethal! Aim strictly at lower extremities or torso.'
     },
     { id: 'vpl25', cat: 'primary', name: 'VPL-25', type: 'Less-Lethal' },
     { id: 'tpl', cat: 'primary', name: 'TPL', type: 'Less-Lethal' },
 
     // --- PISTOLS ---
     {
-        id: 'w_g19', category: 'secondary', name: 'G19', type: 'Pistol', caliber: '9x19mm Parabellum', capacity: '15 Schuss',
+        id: 'w_g19', category: 'secondary', name: 'G19', type: 'Pistol', caliber: '9x19mm Parabellum', capacity: '15 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/7/77/G19.png/320px-G19.png',
-        desc: 'Eine kompakte, leichte und extrem zuverlässige Dienstpistole.',
-        tactical: 'Die beste Allround-Seitenwaffe im Spiel.'
+        desc: 'A compact, lightweight, and ultra-reliable law enforcement sidearm.',
+        tactical: 'The gold standard all-around secondary weapon in field deployments.'
     },
     {
-        id: 'w_m45a1', category: 'secondary', name: 'M45A1', type: 'Pistol', caliber: '.45 ACP', capacity: '7 Schuss',
+        id: 'w_m45a1', category: 'secondary', name: 'M45A1', type: 'Pistol', caliber: '.45 ACP', capacity: '7 Rounds',
         image: 'https://readyornot.wiki.gg/images/thumb/6/6c/M45A1.png/320px-M45A1.png',
-        desc: 'Eine moderne, taktische Variante der legendären 1911er Plattform.',
-        tactical: 'Hoher Schaden pro Schuss. Geringe Kapazität.'
+        desc: 'A modern tactical military derivative of the legendary 1911 pistol platform.',
+        tactical: 'Heavy ballistic punch per round with limited single-stack magazine capacity.'
     },
     {
-        id: 'w_57usg', category: 'secondary', name: 'Five-seveN', type: 'Pistol', caliber: '5.7x28mm', capacity: '20 Schuss',
-        image: 'https://readyornot.wiki.gg/images/thumb/2/23/Five_seveN.png/320px-Five_seveN.png',
-        desc: 'Verschießt ein kleines, pfeilschnelles Kaliber.',
-        tactical: 'Waffe der Wahl gegen schwer gepanzerte Ziele.'
+        id: 'w_57usg', category: 'secondary', name: 'Five-seveN', type: 'Pistol', caliber: '5.7x28mm', capacity: '20 Rounds',
+        image: 'https://readyornot.wiki.gg/images/thumb/FIVESEVEN.png/320px-FIVESEVEN.png',
+        desc: 'Fires high-velocity bottlenecked armor-piercing 5.7x28mm cartridges.',
+        tactical: 'Prime secondary choice against armored hostile combatants.'
     },
 
     { id: '509', cat: 'secondary', name: '509', type: 'Pistol' },
@@ -139,6 +142,14 @@ export const RON_WEAPONS = [
     { id: 'tle1911', cat: 'secondary', name: 'TLE 1911', type: 'Pistol' },
     { id: 'usp45', cat: 'secondary', name: 'USP45', type: 'Pistol' },
     { id: '357magnum', cat: 'secondary', name: '.357 MAGNUM', type: 'Pistol' },
+    { id: 'mk1_bcm', category: 'primary', cat: 'primary', name: 'MK1 (BCM)', type: 'Assault Rifle', caliber: '5.56x45mm NATO', capacity: '30 Rounds', image: 'https://readyornot.wiki.gg/images/MK1.png', desc: 'Light and easily controlled AR-15 rifle used by the FBI Hostage Rescue Team. Only for owners of the Supporter Edition.', desc_de: 'Leichtes, gut kontrollierbares AR-15-Gewehr des FBI Hostage Rescue Team. Nur für Besitzer der Supporter Edition.' },
+    { id: '590m', category: 'primary', cat: 'primary', name: '590M', type: 'Shotgun', caliber: '12 Gauge', capacity: '10 Rounds', image: 'https://readyornot.wiki.gg/images/590M_.png', desc: 'Pump-action shotgun with a detachable 10-round magazine, so a full reload takes one step.', desc_de: 'Pump-Action-Schrotflinte mit wechselbarem 10-Schuss-Magazin, dadurch ist sie in einem Schritt nachgeladen.' },
+    { id: 'b1301_entryman', category: 'primary', cat: 'primary', name: 'B1301 Entryman', type: 'Shotgun', caliber: '12 Gauge', capacity: '9 Rounds', image: 'https://readyornot.wiki.gg/images/B1301_ENTRYMAN.png', desc: 'Entry version of the B1301. Only for owners of the Supporter Edition.', desc_de: 'Zugriffsversion der B1301. Nur für Besitzer der Supporter Edition.' },
+    { id: 'pc19', category: 'secondary', cat: 'secondary', name: 'PC19', type: 'Pistol', caliber: '9x19mm', capacity: '15 Rounds', image: 'https://readyornot.wiki.gg/images/PC19.png', desc: 'Customised G19 of the FBI Hostage Rescue Team. Belongs to the Supporter Edition and can no longer be obtained.', desc_de: 'Angepasste G19 des FBI Hostage Rescue Team. Gehört zur Supporter Edition und ist nicht mehr erhältlich.' },
     { id: 'trpl', cat: 'secondary', name: 'TRPL', type: 'Pistol-Less-Lethal' }
-
 ];
+
+// Entries without their own picture take it from the shared list by weapon name.
+export const RON_WEAPONS = BASE_WEAPONS.map(weapon => weapon.image
+    ? weapon
+    : { ...weapon, image: IMAGE_FALLBACKS[weapon.name.toLowerCase().replace(/[^a-z0-9]/g, '')] || placeholderImage(weapon.name) });

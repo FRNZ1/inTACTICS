@@ -1,0 +1,896 @@
+{
+  "entities": {
+    "CatalogConfig": {
+      "title": "CatalogConfig",
+      "description": "Global ordered DLC list and deleted base item IDs managed by Superadmin.",
+      "type": "object",
+      "properties": {
+        "dlcs": {
+          "type": "array",
+          "description": "Ordered list of DLC tab objects ({ id, label })."
+        },
+        "deletedBaseMapIds": {
+          "type": "array",
+          "description": "IDs of default maps hidden by Superadmin."
+        },
+        "deletedBaseWeaponIds": {
+          "type": "array",
+          "description": "IDs of default weapons/vehicles hidden by Superadmin."
+        },
+        "deletedBaseAttachmentIds": {
+          "type": "array",
+          "description": "IDs of default attachments hidden by Superadmin."
+        },
+        "clientUpdatedAt": {
+          "type": "number",
+          "description": "Client millisecond timestamp for local merge ordering."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "dlcs",
+        "updatedAt"
+      ]
+    },
+    "LoadoutOptions": {
+      "title": "LoadoutOptions",
+      "description": "Global RoN loadout gear options (headwear, armor, utilities).",
+      "type": "object",
+      "properties": {
+        "headwearOptions": {
+          "type": "array",
+          "description": "Full ordered list of headwear options."
+        },
+        "armorOptions": {
+          "type": "array",
+          "description": "Full ordered list of armor/plate carrier options."
+        },
+        "utilitiesOptions": {
+          "type": "array",
+          "description": "Full ordered list of tactical utilities."
+        },
+        "clientUpdatedAt": {
+          "type": "number",
+          "description": "Client millisecond timestamp for local merge ordering."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "updatedAt"
+      ]
+    },
+    "TacticalMap": {
+      "title": "TacticalMap",
+      "description": "Custom or overridden RoN/PUBG map including blueprints, entry points, objectives, and POIs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "game": {
+          "type": "string",
+          "enum": [
+            "ron",
+            "pubg"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "codename": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "dlc": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "size": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "imagePosition": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "situation": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "situation_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "situation_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "suspects": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "suspects_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "suspects_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "info": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "info_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "info_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "secrets": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "secrets_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "secrets_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "locations": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "locations_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "locations_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "plans": {
+          "type": "array"
+        },
+        "planAImage": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "planBImage": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "blue1Image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "blue2Image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "blueprints": {
+          "type": "array"
+        },
+        "entryPoints": {
+          "type": "array"
+        },
+        "mapObjectivesDetails": {
+          "type": "array"
+        },
+        "poi": {
+          "type": "object"
+        },
+        "breakingNews": {
+          "type": "object"
+        },
+        "recommendedLoadout": {
+          "type": "object"
+        },
+        "tacticalDrawings": {
+          "type": "object"
+        },
+        "screenshots": {
+          "type": "array"
+        },
+        "media": {
+          "type": "array"
+        },
+        "objectives": {
+          "type": "array"
+        },
+        "audioLogs": {
+          "type": "array"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "updatedAt"
+      ]
+    },
+    "TacticalWeapon": {
+      "title": "TacticalWeapon",
+      "description": "Custom or overridden RoN/PUBG weapon including ballistic metadata and skins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "game": {
+          "type": "string",
+          "enum": [
+            "ron",
+            "pubg"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "cat": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "pubgCategory": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "caliber": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "capacity": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "desc": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "desc_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "desc_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "tactical": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "maps": {
+          "type": "array"
+        },
+        "skins": {
+          "type": "array"
+        },
+        "damage": {
+          "type": "number"
+        },
+        "fireRate": {
+          "type": "number"
+        },
+        "range": {
+          "type": "number"
+        },
+        "stability": {
+          "type": "number"
+        },
+        "reloadSpeed": {
+          "type": "number"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "updatedAt"
+      ]
+    },
+    "TacticalVehicle": {
+      "title": "TacticalVehicle",
+      "description": "Custom or overridden PUBG vehicle entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "game": {
+          "type": "string",
+          "enum": [
+            "pubg"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "speed": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "capacity": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "images": {
+          "type": "array"
+        },
+        "desc": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "desc_en": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "desc_de": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "tactical": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "maps": {
+          "type": "array"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "updatedAt"
+      ]
+    },
+    "CustomAttachment": {
+      "title": "CustomAttachment",
+      "description": "Custom gunsmith attachment added by Superadmin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "weaponId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "slot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "weaponId",
+        "slot",
+        "updatedAt"
+      ]
+    },
+    "PubgLockerItem": {
+      "title": "PubgLockerItem",
+      "description": "Custom PUBG customization locker item or imported skin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "categoryKey": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "categoryGroup": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "group": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "categoryLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "level": {
+          "type": "number"
+        },
+        "rarity": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "unlockType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "lobbyImage": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "images": {
+          "type": "array"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "unlockedBy": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "crate": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "releaseYear": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "pubgItemsUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "variants": {
+          "type": "array"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "updatedAt"
+      ]
+    },
+    "RonLockerItem": {
+      "title": "RonLockerItem",
+      "description": "Custom RoN customization locker item.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "categoryKey": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "unlockType": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "unlockedBy": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "mission": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 900000
+        },
+        "images": {
+          "type": "array"
+        },
+        "variants": {
+          "type": "array"
+        },
+        "clientUpdatedAt": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted Superadmin registry entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "superadmin"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "role",
+        "createdAt"
+      ]
+    },
+    "OperatorLink": {
+      "title": "OperatorLink",
+      "description": "Callsign of a Google account.",
+      "type": "object",
+      "properties": {
+        "callsign": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "Operator": {
+      "title": "Operator",
+      "description": "Public dossier of an operator. No e-mail address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string"
+        },
+        "progress": {
+          "type": "string"
+        },
+        "loadout": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "Friend": {
+      "title": "Friend",
+      "description": "Accepted contact.",
+      "type": "object",
+      "properties": {
+        "callsign": {
+          "type": "string"
+        }
+      }
+    },
+    "InboxItem": {
+      "title": "InboxItem",
+      "description": "Contact request, squad invitation or request to join.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "fromUid": {
+          "type": "string"
+        },
+        "squadId": {
+          "type": "string"
+        },
+        "squadName": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string"
+        }
+      }
+    },
+    "Squad": {
+      "title": "Squad",
+      "description": "Squad with up to five members.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "leader": {
+          "type": "string"
+        },
+        "leaderUid": {
+          "type": "string"
+        },
+        "members": {
+          "type": "array"
+        },
+        "memberUids": {
+          "type": "array"
+        },
+        "nextMissionMapId": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "SquadPlan": {
+      "title": "SquadPlan",
+      "description": "Route plan of one member for one map, as JSON text.",
+      "type": "object",
+      "properties": {
+        "mapId": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "callsign": {
+          "type": "string"
+        },
+        "markers": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    },
+    "SquadRevision": {
+      "title": "SquadRevision",
+      "description": "Proposed change to the plan of another member.",
+      "type": "object",
+      "properties": {
+        "mapId": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "fromUid": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "toUid": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "markers": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "firestore": {
+    "/publicCatalog/{docId}": {
+      "schema": {
+        "$ref": "#/entities/CatalogConfig"
+      },
+      "description": "Global DLC order, deleted base IDs, and shared loadout gear options."
+    },
+    "/publicMaps/{mapId}": {
+      "schema": {
+        "$ref": "#/entities/TacticalMap"
+      },
+      "description": "Global custom and overridden RoN/PUBG maps."
+    },
+    "/publicWeapons/{weaponId}": {
+      "schema": {
+        "$ref": "#/entities/TacticalWeapon"
+      },
+      "description": "Global custom and overridden RoN/PUBG weapons and skins."
+    },
+    "/publicVehicles/{vehicleId}": {
+      "schema": {
+        "$ref": "#/entities/TacticalVehicle"
+      },
+      "description": "Global custom and overridden PUBG vehicles."
+    },
+    "/publicAttachments/{attId}": {
+      "schema": {
+        "$ref": "#/entities/CustomAttachment"
+      },
+      "description": "Global custom Gunsmith attachments."
+    },
+    "/publicLockerItems/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/PubgLockerItem"
+      },
+      "description": "Global custom PUBG customization locker items."
+    },
+    "/publicRonLockerItems/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/RonLockerItem"
+      },
+      "description": "Global custom RoN customization locker items."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Verified Superadmin user lookup documents."
+    },
+    "/operatorLinks/{userId}": {
+      "schema": {
+        "$ref": "#/entities/OperatorLink"
+      },
+      "description": "Callsign of a Google account."
+    },
+    "/operators/{callsign}": {
+      "schema": {
+        "$ref": "#/entities/Operator"
+      },
+      "description": "Public dossier of an operator. No e-mail address."
+    },
+    "/operatorFriends/{userId}/list/{friendId}": {
+      "schema": {
+        "$ref": "#/entities/Friend"
+      },
+      "description": "Accepted contact."
+    },
+    "/operatorInbox/{userId}/items/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/InboxItem"
+      },
+      "description": "Contact request, squad invitation or request to join."
+    },
+    "/squads/{squadId}": {
+      "schema": {
+        "$ref": "#/entities/Squad"
+      },
+      "description": "Squad with up to five members."
+    },
+    "/squads/{squadId}/plans/{planId}": {
+      "schema": {
+        "$ref": "#/entities/SquadPlan"
+      },
+      "description": "Route plan of one member for one map, as JSON text."
+    },
+    "/squads/{squadId}/revisions/{revisionId}": {
+      "schema": {
+        "$ref": "#/entities/SquadRevision"
+      },
+      "description": "Proposed change to the plan of another member."
+    }
+  }
+}
