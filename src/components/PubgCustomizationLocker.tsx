@@ -54,7 +54,7 @@ const GlassCard: React.FC<{
     onClick={onClick}
     onMouseEnter={onMouseEnter}
     onMouseLeave={onMouseLeave}
-    className={`relative group bg-[#080808]/85 backdrop-blur-md border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-2xl md:rounded-[2rem] transition-all duration-300 overflow-hidden ${
+    className={`relative group bg-[#080808]/90 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-2xl md:rounded-[2rem] transition-all duration-300 overflow-hidden ${
       onClick ? 'cursor-pointer hover:bg-white/[0.05] hover:border-yellow-500/30' : ''
     } ${splitCardLayout(className).outer}`}
   >

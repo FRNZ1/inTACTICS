@@ -46,6 +46,7 @@ import {
 // --- DATA & CONSTANTS ---
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
 import { arrangePlans } from "./lib/planLayout";
+import { AmbientGlow } from "./components/AmbientGlow";
 import { MissionCaseFile } from "./components/MissionCaseFile";
 import { MapEditorDrawer, type MapEditorTab } from "./components/MapEditorDrawer";
 import { BackupDialog } from "./components/BackupDialog";
@@ -157,12 +158,13 @@ interface GlassCardProps extends React.HTMLAttributes<HTMLDivElement> {
   onClick?: (e?: any) => void;
 }
 
+// No backdrop blur here: lists show up to 140 cards, and every card would be blurred again for each frame of the moving background.
 const GlassCard: React.FC<GlassCardProps> = ({ children, className = '', onClick, ...props }) => (
   <motion.div
     whileHover={onClick ? { y: -6, scale: 1.015, boxShadow: "0 30px 60px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 25px rgba(37,99,235,0.15)" } : {}}
     whileTap={onClick ? { scale: 0.975 } : {}}
     onClick={onClick}
-    className={`relative group bg-[#070707]/35 backdrop-blur-3xl border border-white/10 border-t-white/30 border-l-white/30 shadow-[0_15px_50px_rgba(0,0,0,0.9)] rounded-[1.5rem] md:rounded-[2rem] transition-all duration-350 overflow-hidden ${onClick ? 'cursor-pointer hover:bg-white/[0.05]' : ''} ${splitCardLayout(className).outer}`}
+    className={`relative group bg-[#070707]/50 border border-white/10 border-t-white/30 border-l-white/30 shadow-[0_15px_50px_rgba(0,0,0,0.9)] rounded-[1.5rem] md:rounded-[2rem] transition-all duration-350 overflow-hidden ${onClick ? 'cursor-pointer hover:bg-white/[0.05]' : ''} ${splitCardLayout(className).outer}`}
     {...props}
   >
     {/* High-fidelity Glass Sheen Overlay */}
@@ -1654,9 +1656,6 @@ export default function App() {
   };
   const isFirstShotOpen = !activeCardId || !shotIndexByMap[activeCardId];
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
-  const [bluePosition, setBluePosition] = useState<'top_left' | 'mid_left' | 'bottom_left'>('top_left');
-  const [redPosition, setRedPosition] = useState<'mid_right' | 'bottom_right'>('bottom_right');
-  const [activeBeacon, setActiveBeacon] = useState<'blue' | 'red'>('blue');
 
   const [mapDetailsScrolls, setMapDetailsScrolls] = useState<Record<string, number>>(() => {
     try {
@@ -1708,31 +1707,6 @@ export default function App() {
     };
     window.addEventListener('resize', handleRec);
     return () => window.removeEventListener('resize', handleRec);
-  }, []);
-
-  // Dynamic alternating police strobe lights effect - Slow, single, randomized position pulses
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setActiveBeacon(prev => {
-        if (prev === 'blue') {
-          // Transit from blue to red, choose red position
-          setRedPosition(Math.random() > 0.5 ? 'mid_right' : 'bottom_right');
-          return 'red';
-        } else {
-          // Transit from red to blue, choose blue position
-          const rand = Math.random();
-          if (rand < 0.33) {
-            setBluePosition('top_left');
-          } else if (rand < 0.66) {
-            setBluePosition('mid_left');
-          } else {
-            setBluePosition('bottom_left');
-          }
-          return 'blue';
-        }
-      });
-    }, 2200);
-    return () => clearInterval(interval);
   }, []);
 
   const scrollPosRef = useRef({ window: 0, ronContainer: 0 });
@@ -3251,7 +3225,7 @@ export default function App() {
                     onClick={() => handleMapClick(m)}
                     onMouseEnter={() => setHoveredMapImage(m.image)}
                     onMouseLeave={() => setHoveredMapImage(null)}
-                    className="h-[260px] md:h-[300px] cursor-pointer group border border-white/10 overflow-hidden rounded-[1.75rem] md:rounded-[2rem] relative bg-gradient-to-b from-white/[0.04] to-white/[0.01] backdrop-blur-[35px] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.15),0_20px_50px_rgba(0,0,0,0.85)] hover:border-[#e31e24]/40"
+                    className="h-[260px] md:h-[300px] cursor-pointer group border border-white/10 overflow-hidden rounded-[1.75rem] md:rounded-[2rem] relative bg-gradient-to-b from-white/[0.04] to-white/[0.01] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.15),0_20px_50px_rgba(0,0,0,0.85)] hover:border-[#e31e24]/40"
                   >
                     {/* Deep ambient backplate */}
                     <div className="absolute inset-0 bg-gradient-to-tr from-[#020205]/60 via-[#07070a]/20 to-[#0c0c10]/40 -z-10 pointer-events-none" />
@@ -4274,7 +4248,7 @@ export default function App() {
                        }}
                        onMouseEnter={() => setHoveredMapImage(m.image)}
                        onMouseLeave={() => setHoveredMapImage(null)}
-                       className={`h-[360px] cursor-pointer group border border-white/10 overflow-hidden rounded-[2rem] relative bg-gradient-to-b from-white/[0.04] to-white/[0.01] backdrop-blur-[35px] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.15),0_20px_50px_rgba(0,0,0,0.85)] hover:border-[#e31e24]/40`}
+                       className={`h-[360px] cursor-pointer group border border-white/10 overflow-hidden rounded-[2rem] relative bg-gradient-to-b from-white/[0.04] to-white/[0.01] shadow-[inset_0_1.5px_0_rgba(255,255,255,0.15),0_20px_50px_rgba(0,0,0,0.85)] hover:border-[#e31e24]/40`}
                      >
                         {/* Deep ambient glass shimmer backplate */}
                         <div className="absolute inset-0 bg-gradient-to-tr from-[#020205]/60 via-[#07070a]/20 to-[#0c0c10]/40 -z-10" />
@@ -6398,7 +6372,7 @@ export default function App() {
                   <GlassCard 
                     key={`${v.id}-${vIdx}`} 
                     onClick={() => handleVehicleClick(v)}
-                    className="p-6 md:p-8 flex flex-col justify-between border border-white/5 bg-black/40 hover:bg-black/50 transition-all duration-350 relative group overflow-hidden cursor-pointer"
+                    className="[content-visibility:auto] [contain-intrinsic-size:auto_480px] p-6 md:p-8 flex flex-col justify-between border border-white/5 bg-black/40 hover:bg-black/50 transition-all duration-350 relative group overflow-hidden cursor-pointer"
                   >
                     {isSuperadmin && (
                              <div className="flex justify-end mb-4">
@@ -6414,7 +6388,7 @@ export default function App() {
 
                       <div className="h-[150px] rounded-2xl overflow-hidden border border-white/5 relative bg-black">
                         {v.image ? (
-                          <Img src={v.image} className="w-full h-full object-cover transition-transform group-hover:scale-105 duration-500 opacity-80" alt={v.name} referrerPolicy="no-referrer" />
+                          <Img loading="lazy" src={v.image} className="w-full h-full object-cover transition-transform group-hover:scale-105 duration-500 opacity-80" alt={v.name} referrerPolicy="no-referrer" />
                         ) : (
                           <div className="absolute inset-0 flex items-center justify-center text-white/20 uppercase font-black text-xs tracking-wider">{language === "de" ? "Keine Bilddaten" : "No Image Data"}</div>
                         )}
@@ -6916,123 +6890,7 @@ export default function App() {
         />
       )}
       <div className="fixed inset-0 z-0 pointer-events-none overflow-hidden">
-        {/* Alternating Swat Beacons (Extremely Highly Visible Strobe Lights) */}
-        {/* Smoothly fades out when switching to PUBG */}
-        <motion.div
-          animate={{ opacity: activeTab === 'pubg' ? 0 : 1 }}
-          transition={{ duration: 1.0, ease: "easeInOut" }}
-          className="absolute inset-0 pointer-events-none"
-        >
-          {/* Blue police beacon - alternate slow positions */}
-          <AnimatePresence mode="wait">
-            {activeBeacon === 'blue' && (
-              <motion.div
-                key={`blue-${bluePosition}`}
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: [0, 0.7, 0.7, 0], scale: [0.95, 1.1, 1.1, 0.95] }}
-                exit={{ opacity: 0 }}
-                transition={{
-                  duration: 2.0,
-                  times: [0, 0.3, 0.7, 1],
-                  ease: "easeInOut",
-                }}
-                className={`absolute w-[85%] h-[85%] bg-blue-600/35 rounded-full blur-[160px] mix-blend-screen pointer-events-none transition-all duration-700 ${
-                  bluePosition === 'top_left' ? 'top-[-25%] left-[-25%]' :
-                  bluePosition === 'mid_left' ? 'top-[20%] left-[-30%]' :
-                  'bottom-[-25%] left-[-25%]'
-                }`}
-              />
-            )}
-          </AnimatePresence>
-
-          {/* Red police beacon - alternate slow positions */}
-          <AnimatePresence mode="wait">
-            {activeBeacon === 'red' && (
-              <motion.div
-                key={`red-${redPosition}`}
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: [0, 0.65, 0.65, 0], scale: [0.95, 1.1, 1.1, 0.95] }}
-                exit={{ opacity: 0 }}
-                transition={{
-                  duration: 2.0,
-                  times: [0, 0.3, 0.7, 1],
-                  ease: "easeInOut",
-                }}
-                className={`absolute w-[80%] h-[80%] bg-red-600/30 rounded-full blur-[160px] mix-blend-screen pointer-events-none transition-all duration-700 ${
-                  redPosition === 'mid_right' ? 'top-[20%] right-[-25%]' :
-                  'bottom-[-25%] right-[-25%]'
-                }`}
-              />
-            )}
-          </AnimatePresence>
-        </motion.div>
-
-        {/* PUBG Atmospheric Background Glows & Radar Scan Sweep */}
-        <AnimatePresence>
-          {activeTab === 'pubg' && (
-            <motion.div
-              key="pubg-ambient-glow"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 1.2, ease: "easeInOut" }}
-              className="absolute inset-0 pointer-events-none overflow-hidden"
-            >
-              {/* Pulsing hazard airdrop orange-yellow light */}
-              <motion.div
-                animate={{
-                  scale: [1, 1.18, 1],
-                  opacity: [0.15, 0.35, 0.15],
-                }}
-                transition={{
-                  duration: 5,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
-                className="absolute top-[-10%] right-[-10%] w-[85%] h-[85%] bg-yellow-500/15 rounded-full blur-[170px] mix-blend-screen"
-              />
-              <motion.div
-                animate={{
-                  scale: [1.1, 0.9, 1.1],
-                  opacity: [0.1, 0.28, 0.1],
-                }}
-                transition={{
-                  duration: 7,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                }}
-                className="absolute bottom-[-15%] left-[-15%] w-[80%] h-[80%] bg-amber-600/10 rounded-full blur-[160px] mix-blend-screen"
-              />
-              
-              {/* Tactical Golden Grid Scan Line representing Search Circle / Safe Zone Scan */}
-              <motion.div
-                animate={{
-                  y: ["-20%", "120%"],
-                  opacity: [0, 0.6, 0.6, 0]
-                }}
-                transition={{
-                  duration: 10,
-                  repeat: Infinity,
-                  ease: "easeInOut",
-                  times: [0, 0.1, 0.9, 1]
-                }}
-                className="absolute inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-yellow-500/25 to-transparent blur-[1px]"
-              />
-
-              {/* Slow-Rotating Compass Grid or Blue Zone Radar Circles */}
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 60, repeat: Infinity, ease: "linear" }}
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full border border-yellow-500/[0.03] border-dashed pointer-events-none"
-              />
-              <motion.div
-                animate={{ rotate: -360 }}
-                transition={{ duration: 40, repeat: Infinity, ease: "linear" }}
-                className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[350px] h-[350px] rounded-full border border-amber-500/[0.02] pointer-events-none"
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <AmbientGlow tab={activeTab} />
 
         {/* Dynamic map hover background underlay with radial-gradient faded edges */}
         <div className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden">

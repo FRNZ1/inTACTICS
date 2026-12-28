@@ -115,7 +115,7 @@ interface GlassProps extends React.HTMLAttributes<HTMLDivElement> {
 
 const GlassCard: React.FC<GlassProps> = ({ children, className = '', ...props }) => (
   <div
-    className={`relative group bg-[#0a0a0a]/35 backdrop-blur-md border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.7)] rounded-[1.5rem] md:rounded-[2rem] transition-all duration-300 overflow-hidden ${props.onClick ? 'cursor-pointer hover:bg-white/[0.05] hover:border-white/20' : ''} ${splitCardLayout(className).outer}`}
+    className={`relative group bg-[#0a0a0a]/50 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.7)] rounded-[1.5rem] md:rounded-[2rem] transition-all duration-300 overflow-hidden ${props.onClick ? 'cursor-pointer hover:bg-white/[0.05] hover:border-white/20' : ''} ${splitCardLayout(className).outer}`}
     {...props}
   >
     <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-20 pointer-events-none group-hover:opacity-40 transition-opacity duration-500" />
