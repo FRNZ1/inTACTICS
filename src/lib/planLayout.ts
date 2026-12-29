@@ -60,6 +60,26 @@ export interface PlanView {
   /** Position in the picture shown to stored position. */
   toStored: (x: number, y: number) => { x: number; y: number };
   note: 'missing' | 'noOriginal' | null;
+  /** Name under which positions made for this picture only are kept in planPos of an object. */
+  positionKey: string;
+  /**
+   * Plan A and Plan B carry the position of an object for all plans. Other plans often show more of the area, so an
+   * object moved there is moved there only and otherwise keeps following Plan A.
+   */
+  isSeparate: boolean;
+}
+
+/** Where an object stands on the plan shown, or null when it has no place there. */
+export function getShownPosition(item: any, view: PlanView): { x: number; y: number } | null {
+  const own = item?.planPos?.[view.positionKey];
+  if (own && (view.isSeparate || !view.hasPositions)) return { x: own.x, y: own.y };
+  return view.hasPositions ? view.toPlan(Number(item?.x), Number(item?.y)) : null;
+}
+
+/** What to store when an object is put at a position of the plan shown. */
+export function placeOnPlan(item: any, view: PlanView, x: number, y: number) {
+  if (!view.isSeparate && view.hasPositions) return view.toStored(x, y);
+  return { planPos: { ...(item?.planPos || {}), [view.positionKey]: { x, y } } };
 }
 
 const clamp = (value: number) => Math.max(2, Math.min(98, value));
@@ -69,15 +89,20 @@ export function getPlanView(map: any, floor: any, planName: string, shownUrl: st
   const plan = map?.id ? plansOf(map.id)?.[floor?.name] : undefined;
   const key = KEYS[planName];
   const isBlue = key === 'blue1' || key === 'blue2';
+  // Without a picture of its own, Blue2 shows Blue1 and shares its positions.
+  const blue1Url = plan?.blue1.url || floor?.planUrls?.['Plan Blue1'];
+  const positionKey = key === 'blue2' && blue1Url && shownUrl === (floor?.planUrls?.['Plan Blue1'] || blue1Url) ? 'Plan Blue1' : planName;
+  const base = { positionKey, isSeparate: key !== 'a' && key !== 'b' };
   // The shown picture decides, because Blue2 falls back to Blue1 on floors without a blueprint.
   const entry = plan && [key && plan[key], plan.blue1].find((candidate) => candidate && candidate.url === shownUrl);
-  if (!plan || !entry) return { hasPositions: true, toPlan: same, toStored: same, note: null };
+  if (!plan || !entry) return { ...base, hasPositions: true, toPlan: same, toStored: same, note: null };
 
   const note = isBlue ? null : plan.noOriginal ? 'noOriginal' : plan.missing ? 'missing' : null;
-  if (!entry.fit) return { hasPositions: false, toPlan: same, toStored: same, note };
+  if (!entry.fit) return { ...base, hasPositions: false, toPlan: same, toStored: same, note };
   const [sx, tx, sy, ty] = entry.fit;
   const round = (value: number) => Math.round(clamp(value) * 100) / 100;
   return {
+    ...base,
     hasPositions: true,
     toPlan: (x, y) => ({ x: round(x * sx + tx), y: round(y * sy + ty) }),
     toStored: (x, y) => ({ x: round((x - tx) / sx), y: round((y - ty) / sy) }),

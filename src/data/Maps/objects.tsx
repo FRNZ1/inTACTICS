@@ -13,7 +13,7 @@ import { type Squad, getUserSquads, saveSquadRoute, getSquadRoutes, squadIdentit
 import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
 import { useMapView } from '../../lib/useMapView';
-import { arrangePlans, getPlanView, moveOldDrawings, type PlanView } from '../../lib/planLayout';
+import { arrangePlans, getPlanView, getShownPosition, moveOldDrawings, placeOnPlan, type PlanView } from '../../lib/planLayout';
 import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
 import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
@@ -271,12 +271,9 @@ export const TacticalBlueprint = ({
     }, [initialFloor, initialPlan, initialTeam, initialEntryPointId]);
 
     const planViewRef = useRef<PlanView | null>(null);
-    /** New position of an object after a drop. Where the drawing has no real scale, it counts for this plan only. */
-    const placeAt = (item: any, x: number, y: number) => {
-        const view = planViewRef.current;
-        if (!view || view.hasPositions) return view ? view.toStored(x, y) : { x, y };
-        return { planPos: { ...(item.planPos || {}), [activePlan]: { x, y } } };
-    };
+    const placeAt = (item: any, x: number, y: number) => planViewRef.current ? placeOnPlan(item, planViewRef.current, x, y) : { x, y };
+    /** New objects start in the middle, also on a drawing where positions of other plans mean nothing. */
+    const startPosition = () => ({ x: 50, y: 50, ...(planViewRef.current?.hasPositions === false && placeAt({}, 50, 50)) });
 
     // High performance local drag state for superadmin object drag-and-drop
     const [activeDragItem, setActiveDragItem] = useState<{
@@ -286,6 +283,8 @@ export const TacticalBlueprint = ({
         name?: string;
         x: number;
         y: number;
+        startX: number;
+        startY: number;
         hasMoved?: boolean;
     } | null>(null);
     const activeDragItemRef = useRef<typeof activeDragItem>(null);
@@ -330,10 +329,11 @@ export const TacticalBlueprint = ({
             if (!canvas) return;
             const rect = canvas.getBoundingClientRect();
             if (!rect.width || !rect.height) return;
-            let newX = Math.round(((e.clientX - rect.left) / rect.width) * 100);
-            let newY = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+            let newX = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
+            let newY = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
             newX = Math.max(0, Math.min(100, newX));
             newY = Math.max(0, Math.min(100, newY));
+            if (!current.hasMoved && Math.hypot(e.clientX - current.startX, e.clientY - current.startY) < 4) return;
             const updated = { ...current, x: newX, y: newY, hasMoved: true };
             activeDragItemRef.current = updated;
             setActiveDragItem(updated);
@@ -1104,7 +1104,7 @@ export const TacticalBlueprint = ({
     };
 
     const handleMapClick = (e) => {
-        if (isPanning || hasMovedRef.current || e.button === 2) return;
+        if (isPanning || hasMovedRef.current || justFinishedDragRef.current || e.button === 2) return;
 
         const rect = e.currentTarget.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
@@ -1513,11 +1513,45 @@ export const TacticalBlueprint = ({
         }))
     ];
     const floorItems = storedFloorItems.map((item) => {
-        const own = item.raw?.planPos?.[activePlan];
-        if (own && !planView.hasPositions) return { ...item, x: own.x, y: own.y };
-        if (!planView.hasPositions) return { ...item, offPlan: true };
-        return { ...item, ...planView.toPlan(Number(item.x), Number(item.y)) };
+        const shown = getShownPosition({ ...item.raw, x: item.x, y: item.y }, planView);
+        return shown ? { ...item, ...shown } : { ...item, offPlan: true };
     });
+
+    /** Changes one object of the map: an entry point, a person or an objective. */
+    const changeObject = (target: { type: string; poiType?: string; id: any; name?: string }, change: (it: any) => any) => {
+        const prefix = target.type === 'entryPoint' ? 'ep' : target.type === 'poi' ? (target.poiType === 'suspect' ? 'sus' : 'civ') : 'obj';
+        const update = (list: any[] = []) => list.map((it, index) => {
+            const isMatch = it.id ? it.id === target.id : it.name === target.name || target.id === `${prefix}_${index}`;
+            return isMatch ? { ...it, id: it.id || target.id, ...change(it) } : it;
+        });
+        const updatedMap = { ...map };
+        if (target.type === 'entryPoint') updatedMap.entryPoints = update(updatedMap.entryPoints);
+        else if (target.type === 'poi') {
+            const list = target.poiType === 'suspect' ? 'suspects' : 'civilians';
+            updatedMap.poi = { civilians: [], suspects: [], ...updatedMap.poi, [list]: update(updatedMap.poi?.[list]) };
+        } else updatedMap.mapObjectivesDetails = update(updatedMap.mapObjectivesDetails);
+        if (onUpdateMap) onUpdateMap(updatedMap);
+    };
+
+    /** For the superadmin: an object that was moved on this plan only can go back to following Plan A. */
+    const renderOwnPosition = (item: any) => {
+        if (!isSuperadmin || !planView.isSeparate || !item?.raw?.planPos?.[planView.positionKey]) return null;
+        return (
+            <div className="flex items-center justify-between gap-3 p-2 rounded-lg bg-white/5 border border-white/10 text-xs text-white/80 text-left">
+                <span>{say(`Eigene Position auf ${planView.positionKey}`, `Own position on ${planView.positionKey}`)}</span>
+                <button
+                    type="button"
+                    onClick={() => changeObject({ type: item.itemType, poiType: item.poiType, id: item.rawId, name: item.name }, it => {
+                        const { [planView.positionKey]: _, ...planPos } = it.planPos || {};
+                        return { planPos };
+                    })}
+                    className="shrink-0 px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-bold cursor-pointer"
+                >
+                    {say('Wie Plan A', 'Same as Plan A')}
+                </button>
+            </div>
+        );
+    };
 
     const isPreviewed = (item: any) => (item.itemType === 'entryPoint' ? previewPoint : previewObjective)?.id === item.rawId;
 
@@ -1585,6 +1619,7 @@ export const TacticalBlueprint = ({
                             {item.raw?.dob && <div><span className="text-white/40">DOB:</span> <span className="text-white">{item.raw.dob}</span></div>}
                         </div>
                     )}
+                    {renderOwnPosition(item)}
                     <p className="text-xs text-white/70 leading-relaxed text-left">{item.desc || (language === 'de' ? 'Keine Beschreibung vorhanden.' : 'No description available.')}</p>
                 
                     {/* Superadmin Upload Section for Objectives & POIs */}
@@ -1690,6 +1725,7 @@ export const TacticalBlueprint = ({
         if (!isSmallWindow || !floorItems.some(isPreviewed)) return null;
         return (
             <div onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} className={`${interactive ? 'absolute bottom-2 left-2 right-2 z-[120]' : 'relative mt-3'} bg-[#090a12]/95 backdrop-blur-2xl border border-white/20 rounded-2xl p-3 shadow-[0_10px_35px_rgba(0,0,0,0.95)] animate-fadeIn pointer-events-auto`}>
+                {renderOwnPosition(floorItems.find(isPreviewed))}
                 {previewPoint && (
                     <div>
                         <div className="flex justify-between items-center pb-2 border-b border-white/10 mb-2">
@@ -1822,10 +1858,11 @@ export const TacticalBlueprint = ({
                         const canvas = (e.currentTarget as HTMLElement).closest('[data-blueprint-canvas]') || e.currentTarget;
                         const rect = canvas.getBoundingClientRect();
                         if (!rect.width || !rect.height) return;
-                        let newX = Math.round(((e.clientX - rect.left) / rect.width) * 100);
-                        let newY = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+                        let newX = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
+                        let newY = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
                         newX = Math.max(0, Math.min(100, newX));
                         newY = Math.max(0, Math.min(100, newY));
+                        if (!current.hasMoved && Math.hypot(e.clientX - current.startX, e.clientY - current.startY) < 4) return;
                         const updated = { ...current, x: newX, y: newY, hasMoved: true };
                         activeDragItemRef.current = updated;
                         setActiveDragItem(updated);
@@ -2096,9 +2133,7 @@ export const TacticalBlueprint = ({
                                         if (e.button !== 0) return;
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        try {
-                                            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                                        } catch(_) {}
+                                        // No pointer capture: it would keep the click from the button. The window listens during a drag.
                                         justFinishedDragRef.current = false;
                                         const initialItem = {
                                             id: item.rawId,
@@ -2107,6 +2142,8 @@ export const TacticalBlueprint = ({
                                             name: item.name,
                                             x: item.x,
                                             y: item.y,
+                                            startX: e.clientX,
+                                            startY: e.clientY,
                                             hasMoved: false
                                         };
                                         activeDragItemRef.current = initialItem;
@@ -2125,10 +2162,11 @@ export const TacticalBlueprint = ({
                                         if (!canvas) return;
                                         const rect = canvas.getBoundingClientRect();
                                         if (!rect.width || !rect.height) return;
-                                        let newX = Math.round(((e.clientX - rect.left) / rect.width) * 100);
-                                        let newY = Math.round(((e.clientY - rect.top) / rect.height) * 100);
+                                        let newX = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
+                                        let newY = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
                                         newX = Math.max(0, Math.min(100, newX));
                                         newY = Math.max(0, Math.min(100, newY));
+                                        if (!current.hasMoved && Math.hypot(e.clientX - current.startX, e.clientY - current.startY) < 4) return;
                                         const updated = { ...current, x: newX, y: newY, hasMoved: true };
                                         activeDragItemRef.current = updated;
                                         setActiveDragItem(updated);
@@ -2184,13 +2222,13 @@ export const TacticalBlueprint = ({
                                                 setPreviewPoint(previewPoint?.id === item.rawId ? null : item.raw);
                                             } else if (item.itemType === 'poi') {
                                                 setPreviewPoint(null);
-                                                if (isSuperadmin) {
+                                                if (isSuperadmin && showAdminConsole) {
                                                     setSelectedElementForPlacement({ id: item.rawId, type: 'poi', poiType: item.poiType, name: item.name });
                                                 }
                                                 setPreviewObjective(previewObjective?.id === item.rawId ? null : { ...item.raw, isPoi: true, poiType: item.poiType, floorName: item.floorName, floor: item.floor });
                                             } else {
                                                 setPreviewPoint(null);
-                                                if (isSuperadmin) {
+                                                if (isSuperadmin && showAdminConsole) {
                                                     setSelectedElementForPlacement({ id: item.rawId, type: 'softObject', name: item.name });
                                                 }
                                                 setPreviewObjective(previewObjective?.id === item.rawId ? null : item.raw);
@@ -2639,7 +2677,7 @@ export const TacticalBlueprint = ({
 
             {/* Interactive Editor Modal */}
             {isFullscreen && (
-                <div className="fixed inset-0 z-[2000] bg-[#020205] flex flex-col animate-fadeIn overflow-hidden">
+                <div className="fixed inset-0 !m-0 z-[2000] bg-[#020205] flex flex-col animate-fadeIn overflow-hidden">
                     {/* The photo of the mission shines through, as on the page behind. */}
                     {map?.image && (
                         <div className="absolute inset-0 pointer-events-none select-none">
@@ -3175,8 +3213,7 @@ export const TacticalBlueprint = ({
                                                             id,
                                                             name: newObjectiveInputName.trim(),
                                                             desc: newObjectiveInputDesc.trim(),
-                                                            x: 50,
-                                                            y: 50,
+                                                            ...startPosition(),
                                                             floor: activeFloor,
                                                             type: 'soft',
                                                             color: newObjectiveInputColor,
@@ -3558,8 +3595,7 @@ export const TacticalBlueprint = ({
                                                     icon: newObjIcon,
                                                     color: newObjType === 'main' ? 'bg-red-650' : 'bg-orange-500',
                                                     floor: activeFloor,
-                                                    x: 50,
-                                                    y: 50
+                                                    ...startPosition()
                                                 };
                                                 const updatedMap = { ...map };
                                                 updatedMap.mapObjectivesDetails = [...(updatedMap.mapObjectivesDetails || []), newObj];
@@ -3643,8 +3679,7 @@ export const TacticalBlueprint = ({
                                                     name: newEntryPointName,
                                                     desc: newEntryPointDesc || 'Custom entry point.',
                                                     floor: activeFloor,
-                                                    x: 50,
-                                                    y: 50,
+                                                    ...startPosition(),
                                                     icon: newEpIcon,
                                                     previewImage: newEntryPointImage || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=300'
                                                 };
@@ -3890,9 +3925,13 @@ export const TacticalBlueprint = ({
                                     : selectedElementForPlacement.type === 'poi'
                                         ? allMapPois.find(p => p.id === selectedElementForPlacement.id || p.name === selectedElementForPlacement.name)
                                         : objectivesData.find(o => o.id === selectedElementForPlacement.id || o.name === selectedElementForPlacement.name);
-                                const currX = currentElement?.x ?? 50;
-                                const currY = currentElement?.y ?? 50;
                                 const currFloor = currentElement?.floor ?? 0;
+                                // The sliders move the object on the plan shown, if that is its floor.
+                                const isOnShownFloor = currFloor === activeFloor;
+                                const shown = (isOnShownFloor && getShownPosition(currentElement, planView)) || currentElement;
+                                const currX = Math.round(shown?.x ?? 50);
+                                const currY = Math.round(shown?.y ?? 50);
+                                const moveTo = (x: number, y: number) => changeObject(selectedElementForPlacement, it => isOnShownFloor ? placeAt(it, x, y) : { x, y });
 
                                 return (
                                 <div className="space-y-4 pt-3 border-t border-white/5">
@@ -3912,29 +3951,7 @@ export const TacticalBlueprint = ({
                                                 type="range" min="0" max="100" 
                                                 className="w-full accent-red-600 animate-none"
                                                 value={currX}
-                                                onChange={(e) => {
-                                                    const val = parseInt(e.target.value, 10);
-                                                    const updatedMap = { ...map };
-                                                    if (selectedElementForPlacement.type === 'entryPoint') {
-                                                        updatedMap.entryPoints = (updatedMap.entryPoints || []).map(ep => {
-                                                            if (ep.id === selectedElementForPlacement.id || ep.name === selectedElementForPlacement.name) return { ...ep, x: val };
-                                                            return ep;
-                                                        });
-                                                    } else if (selectedElementForPlacement.type === 'poi') {
-                                                        const targetList = selectedElementForPlacement.poiType === 'suspect' ? 'suspects' : 'civilians';
-                                                        if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
-                                                        updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any, itIdx: number) => {
-                                                            const isMatch = it.id === selectedElementForPlacement.id || it.name === selectedElementForPlacement.name || (!it.id && selectedElementForPlacement.id === `${selectedElementForPlacement.poiType === 'suspect' ? 'sus' : 'civ'}_${itIdx}`);
-                                                            return isMatch ? { ...it, id: it.id || selectedElementForPlacement.id, x: val } : it;
-                                                        });
-                                                    } else {
-                                                        updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map(o => {
-                                                            if (o.id === selectedElementForPlacement.id || o.name === selectedElementForPlacement.name) return { ...o, x: val };
-                                                            return o;
-                                                        });
-                                                    }
-                                                    if (onUpdateMap) onUpdateMap(updatedMap);
-                                                }}
+                                                onChange={(e) => moveTo(parseInt(e.target.value, 10), currY)}
                                             />
                                         </div>
                                         <div className="space-y-1.5">
@@ -3946,29 +3963,7 @@ export const TacticalBlueprint = ({
                                                 type="range" min="0" max="100" 
                                                 className="w-full accent-red-600 animate-none"
                                                 value={currY}
-                                                onChange={(e) => {
-                                                    const val = parseInt(e.target.value, 10);
-                                                    const updatedMap = { ...map };
-                                                    if (selectedElementForPlacement.type === 'entryPoint') {
-                                                        updatedMap.entryPoints = (updatedMap.entryPoints || []).map(ep => {
-                                                            if (ep.id === selectedElementForPlacement.id || ep.name === selectedElementForPlacement.name) return { ...ep, y: val };
-                                                            return ep;
-                                                        });
-                                                    } else if (selectedElementForPlacement.type === 'poi') {
-                                                        const targetList = selectedElementForPlacement.poiType === 'suspect' ? 'suspects' : 'civilians';
-                                                        if (!updatedMap.poi) updatedMap.poi = { civilians: [], suspects: [] };
-                                                        updatedMap.poi[targetList] = (updatedMap.poi[targetList] || []).map((it: any, itIdx: number) => {
-                                                            const isMatch = it.id === selectedElementForPlacement.id || it.name === selectedElementForPlacement.name || (!it.id && selectedElementForPlacement.id === `${selectedElementForPlacement.poiType === 'suspect' ? 'sus' : 'civ'}_${itIdx}`);
-                                                            return isMatch ? { ...it, id: it.id || selectedElementForPlacement.id, y: val } : it;
-                                                        });
-                                                    } else {
-                                                        updatedMap.mapObjectivesDetails = (updatedMap.mapObjectivesDetails || []).map(o => {
-                                                            if (o.id === selectedElementForPlacement.id || o.name === selectedElementForPlacement.name) return { ...o, y: val };
-                                                            return o;
-                                                        });
-                                                    }
-                                                    if (onUpdateMap) onUpdateMap(updatedMap);
-                                                }}
+                                                onChange={(e) => moveTo(currX, parseInt(e.target.value, 10))}
                                             />
                                         </div>
                                     </div>
@@ -4364,8 +4359,7 @@ export const TacticalBlueprint = ({
                                             name: newEntryPointName,
                                             desc: newEntryPointDesc || 'Custom entry point.',
                                             floor: finalEpFloor,
-                                            x: 50,
-                                            y: 50,
+                                            ...startPosition(),
                                             icon: newEpIcon,
                                             previewImage: newEntryPointImage || 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=300'
                                         };
@@ -4467,8 +4461,7 @@ export const TacticalBlueprint = ({
                                             name: newObjName,
                                             desc: newObjDesc || 'Description pending.',
                                             floor: finalObjFloor,
-                                            x: 50,
-                                            y: 50,
+                                            ...startPosition(),
                                             icon: newObjIcon,
                                             color: newObjColor
                                         };
@@ -4656,8 +4649,7 @@ export const TacticalBlueprint = ({
                                                   floor: finalFloor,
                                                   floorId: finalFloor,
                                                   floorName: blueprints[finalFloor]?.name || `Floor ${finalFloor + 1}`,
-                                                  x: 50,
-                                                  y: 50,
+                                                  ...startPosition(),
                                                   threatLevel: newCivSex === 'suspect' ? 'high' : 'low',
                                                   height: '180 cm',
                                                   weight: '80 kg',
