@@ -52,10 +52,11 @@ const GlassCard: React.FC<{
 }> = ({ children, className = '', onClick, onMouseEnter, onMouseLeave }) => (
   <div
     onClick={onClick}
+    data-tilt={onClick ? true : undefined}
     onMouseEnter={onMouseEnter}
     onMouseLeave={onMouseLeave}
     className={`relative group bg-[#080808]/90 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.8)] rounded-2xl md:rounded-[2rem] transition-all duration-300 overflow-hidden ${
-      onClick ? 'cursor-pointer hover:bg-white/[0.05] hover:border-yellow-500/30' : ''
+      onClick ? 'cursor-pointer hover:border-yellow-500/30' : ''
     } ${splitCardLayout(className).outer}`}
   >
     <div className="absolute inset-0 bg-gradient-to-br from-yellow-500/5 via-transparent to-transparent opacity-30 pointer-events-none group-hover:opacity-60 transition-opacity duration-500" />
@@ -1126,7 +1127,7 @@ export const PubgCustomizationLocker: React.FC<PubgCustomizationLockerProps> = (
                 className={`[content-visibility:auto] [contain-intrinsic-size:auto_360px] p-5 flex flex-col justify-between border transition-all duration-300 relative group overflow-hidden cursor-pointer ${
                   isEquipped
                     ? 'border-emerald-500/60 shadow-[0_0_15px_rgba(16,185,129,0.2)] bg-emerald-950/10'
-                    : 'border-white/10 hover:border-yellow-500/40 hover:bg-yellow-950/10'
+                    : 'border-white/10 hover:border-yellow-500/40'
                 }`}
               >
                 {/* Rarity top line accent */}

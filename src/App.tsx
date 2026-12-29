@@ -47,6 +47,7 @@ import {
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
 import { arrangePlans } from "./lib/planLayout";
 import { AmbientGlow } from "./components/AmbientGlow";
+import { useCardTilt } from "./lib/useCardTilt";
 import { MissionCaseFile } from "./components/MissionCaseFile";
 import { MapEditorDrawer, type MapEditorTab } from "./components/MapEditorDrawer";
 import { BackupDialog } from "./components/BackupDialog";
@@ -156,15 +157,16 @@ interface GlassCardProps extends React.HTMLAttributes<HTMLDivElement> {
   children: React.ReactNode;
   className?: string;
   onClick?: (e?: any) => void;
+  /** Leans towards the mouse on a PC. On by default for cards that open something. */
+  tilt?: boolean;
 }
 
 // No backdrop blur here: lists show up to 140 cards, and every card would be blurred again for each frame of the moving background.
-const GlassCard: React.FC<GlassCardProps> = ({ children, className = '', onClick, ...props }) => (
-  <motion.div
-    whileHover={onClick ? { y: -6, scale: 1.015, boxShadow: "0 30px 60px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 25px rgba(37,99,235,0.15)" } : {}}
-    whileTap={onClick ? { scale: 0.975 } : {}}
+const GlassCard: React.FC<GlassCardProps> = ({ children, className = '', onClick, tilt = Boolean(onClick), ...props }) => (
+  <div
     onClick={onClick}
-    className={`relative group bg-[#070707]/50 border border-white/10 border-t-white/30 border-l-white/30 shadow-[0_15px_50px_rgba(0,0,0,0.9)] rounded-[1.5rem] md:rounded-[2rem] transition-all duration-350 overflow-hidden ${onClick ? 'cursor-pointer hover:bg-white/[0.05]' : ''} ${splitCardLayout(className).outer}`}
+    data-tilt={tilt || undefined}
+    className={`relative group bg-[#070707]/50 border border-white/10 border-t-white/30 border-l-white/30 shadow-[0_15px_50px_rgba(0,0,0,0.9)] rounded-[1.5rem] md:rounded-[2rem] transition-all duration-350 overflow-hidden ${onClick ? 'cursor-pointer' : ''} ${splitCardLayout(className).outer}`}
     {...props}
   >
     {/* High-fidelity Glass Sheen Overlay */}
@@ -176,7 +178,7 @@ const GlassCard: React.FC<GlassCardProps> = ({ children, className = '', onClick
     <div className="absolute inset-y-0 left-0 w-px bg-gradient-to-b from-white/35 to-transparent pointer-events-none opacity-40 group-hover:opacity-70 transition-opacity duration-500" />
     
     <div className={`relative z-10 h-full ${splitCardLayout(className).inner}`}>{children}</div>
-  </motion.div>
+  </div>
 );
 
 interface DynamicNavItemProps {
@@ -1622,6 +1624,7 @@ export default function App() {
   const [pubgWeaponSkinImportStatus, setPubgWeaponSkinImportStatus] = useState<string | null>(null);
   const [selectedArticle, setSelectedArticle] = useState<any>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  useCardTilt();
   const [hoveredMapImage, setHoveredMapImage] = useState<string | null>(null);
 
   const [equippedAttachments, setEquippedAttachments] = useState<any>({ Optics: null, Muzzle: null, Underbarrel: null, Overbarrel: [] });
@@ -3310,7 +3313,7 @@ export default function App() {
             <h3 className="text-xl font-bold text-white border-b border-white/10 pb-2">Equipment / Tools</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {resultsUtilities.map((u, idx) => (
-                <GlassCard key={`${u.id}-${idx}`} className="p-6 border border-white/5 bg-[#0f0f0f]/80">
+                <GlassCard tilt key={`${u.id}-${idx}`} className="p-6 border border-white/5 bg-[#0f0f0f]/80">
                   <span className="text-[9px] text-[#cc2e2e] font-black uppercase tracking-widest bg-[#cc2e2e]/10 border border-[#cc2e2e]/20 px-2.5 py-1 rounded inline-block">{u.category || 'Utility'}</span>
                   <h5 className="text-lg font-black text-white uppercase mt-3">{u.name}</h5>
                   <p className="text-xs text-white/50 mt-2 leading-relaxed">{u.desc}</p>
@@ -4624,7 +4627,7 @@ export default function App() {
                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 max-w-6xl mx-auto mt-4">
                      
                      {armorOptions.filter(a => isBasePlate(a) && (activePlate === 'all' || a.id === activePlate)).map((a, aIdx) => (
-                       <GlassCard key={`${a.id}-${aIdx}`} className="p-6 border border-white/5 flex flex-col justify-between hover:border-green-500/40 transition-all">
+                       <GlassCard tilt key={`${a.id}-${aIdx}`} className="p-6 border border-white/5 flex flex-col justify-between hover:border-green-500/40 transition-all">
                          <div 
                            onClick={() => {
                              const allSkins = getAllCombinedArmorSkins(a);
@@ -4773,7 +4776,7 @@ export default function App() {
                         });
 
                         return list.map((a, aIdx) => (
-                        <GlassCard key={`${a.id}-${aIdx}`} className="p-6 border border-white/5 flex flex-col justify-between hover:border-blue-500/40 transition-all">
+                        <GlassCard tilt key={`${a.id}-${aIdx}`} className="p-6 border border-white/5 flex flex-col justify-between hover:border-blue-500/40 transition-all">
                           <div 
                             onClick={() => {
                               setActiveSkinModal({ isOpen: true, item: a, type: 'headwear' });
@@ -4828,7 +4831,7 @@ export default function App() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                           
                           {utilitiesOptions.filter(u => u.category === cat).map((u, uIdx) => (
-                            <GlassCard key={`util-${u.id || uIdx}-${uIdx}`} className="p-6 border border-white/5 flex flex-col justify-between">
+                            <GlassCard tilt key={`util-${u.id || uIdx}-${uIdx}`} className="p-6 border border-white/5 flex flex-col justify-between">
                               <div className="flex-1 flex flex-col justify-between">
                                 <div className="h-24 flex items-center justify-center p-2 bg-white/5 rounded-xl border border-white/5 mb-3">
                                   <Img src={u.image || 'https://static.wikia.nocookie.net/ready-or-not/images/5/5f/Flashbang.jpg/revision/latest/scale-to-width-down/240'} className="max-h-full object-contain pointer-events-none" alt={u.name} />

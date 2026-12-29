@@ -39,7 +39,7 @@ const GlassCard: React.FC<{
   <div
     onClick={onClick}
     className={`relative group bg-[#0a0a0a]/70 border border-white/10 shadow-[0_8px_32px_rgba(0,0,0,0.7)] rounded-2xl md:rounded-[2rem] transition-all duration-300 overflow-hidden ${
-      onClick ? 'cursor-pointer hover:bg-white/[0.06] hover:border-white/20' : ''
+      onClick ? 'cursor-pointer hover:border-white/20' : ''
     } ${splitCardLayout(className).outer}`}
   >
     <div className="absolute inset-0 bg-gradient-to-br from-white/5 to-transparent opacity-20 pointer-events-none group-hover:opacity-40 transition-opacity duration-500" />
@@ -922,11 +922,15 @@ export const CustomizationLocker: React.FC<CustomizationLockerProps> = ({
         layout
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
+        className="h-full"
+      >
+      <div
+        data-tilt
         onClick={() => openItemInspect(item)}
-        className={`relative group flex flex-col justify-between bg-black/50 backdrop-blur-md border rounded-2xl p-5 overflow-hidden transition-all duration-300 shadow-xl cursor-pointer ${
+        className={`h-full relative group flex flex-col justify-between border rounded-2xl p-5 overflow-hidden transition-all duration-300 shadow-xl cursor-pointer ${
           isEquipped
             ? 'border-emerald-500/50 shadow-[0_0_25px_rgba(16,185,129,0.15)] bg-gradient-to-b from-emerald-950/20 to-black/60'
-            : 'border-white/10 hover:border-purple-500/40 hover:bg-white/[0.04] hover:scale-[1.01]'
+            : 'border-white/10 hover:border-purple-500/40'
         }`}
       >
         {/* Equipped Status Indicator Ribbon */}
@@ -1073,6 +1077,7 @@ export const CustomizationLocker: React.FC<CustomizationLockerProps> = ({
             )}
           </div>
         </div>
+      </div>
       </motion.div>
     );
   }
