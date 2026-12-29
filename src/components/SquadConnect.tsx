@@ -47,7 +47,7 @@ export function SquadConnect({ localName, language }: SquadConnectProps) {
         <p className="text-xs text-white/70 leading-relaxed">
           {cloudState === 'needs-callsign'
             ? (de ? 'Wähle deinen Rufnamen. Andere Operatoren sehen ihn, deine E-Mail-Adresse nicht. Er lässt sich später nicht ändern.' : 'Choose your callsign. Other operators see it, but not your e-mail address. It cannot be changed later.')
-            : (de ? 'Squads gibt es gerade nur in diesem Browser. Verbinde dich mit Google, damit Einladungen und Pläne bei deinen Mitspielern ankommen.' : 'Squads only exist in this browser right now. Connect with Google so invitations and plans reach your teammates.')}
+            : (de ? 'Deine Daten und Squads gibt es gerade nur in diesem Browser. Verbinde dich mit Google, damit alles in deinem Konto gespeichert wird und Einladungen und Pläne bei deinen Mitspielern ankommen.' : 'Your data and squads only exist in this browser right now. Connect with Google so everything is saved in your account and invitations and plans reach your teammates.')}
         </p>
       </div>
       {cloudState === 'needs-callsign' ? (

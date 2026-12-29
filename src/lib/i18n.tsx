@@ -1,3 +1,4 @@
+import { onPersonalChange } from './personalData';
 import { appStorage } from './appStorage';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { RON_OBJECTIVE_TRANSLATIONS } from '../data/Maps/ron_intel.js';
@@ -402,6 +403,11 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch (_) {}
     return 'en'; // Default is English
   });
+
+  useEffect(() => onPersonalChange(() => {
+    const stored = appStorage.getItem('INTACTICS_LANGUAGE');
+    if (stored === 'de' || stored === 'en') setLanguageState(stored);
+  }), []);
 
   const setLanguage = (newLang: Language) => {
     setLanguageState(newLang);

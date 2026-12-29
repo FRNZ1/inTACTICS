@@ -139,6 +139,12 @@ channel?.addEventListener('message', async event => {
   window.dispatchEvent(new Event('storage'));
 });
 
+let onWrite: (key: string, before: string | null) => void = () => {};
+/** Hears about every change made on this page, after it happened. */
+export function onStorageWrite(listener: typeof onWrite) {
+  onWrite = listener;
+}
+
 export const appStorage = {
   get length() {
     return values.size;
@@ -151,7 +157,8 @@ export const appStorage = {
   },
   setItem(key: string, value: string) {
     const text = String(value);
-    if (values.get(key) === text) return;
+    const before = values.get(key) ?? null;
+    if (before === text) return;
     values.set(key, text);
     if (mode === 'database') schedule(key);
     else if (mode === 'browser') {
@@ -162,11 +169,14 @@ export const appStorage = {
         throw error;
       }
     }
+    onWrite(key, before);
   },
   removeItem(key: string) {
+    const before = values.get(key) ?? null;
     if (!values.delete(key)) return;
     if (mode === 'database') schedule(key);
     else if (mode === 'browser') localStorage.removeItem(key);
+    onWrite(key, before);
   },
 };
 

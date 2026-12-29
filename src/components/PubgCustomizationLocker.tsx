@@ -1,3 +1,4 @@
+import { onPersonalChange } from '../lib/personalData';
 import { appStorage } from '../lib/appStorage';
 import { localImage } from '../lib/localImage';
 import { Img } from './Img';
@@ -194,6 +195,9 @@ export const PubgCustomizationLocker: React.FC<PubgCustomizationLockerProps> = (
     } catch (_) {}
     return {};
   });
+  useEffect(() => onPersonalChange(() => {
+    try { setLocalEquipped(JSON.parse(appStorage.getItem('INTACTICS_PUBG_EQUIPPED_SKINS') || '{}')); } catch (_) {}
+  }), []);
 
   const activeEquippedMap = useMemo(() => {
     return { ...localEquipped, ...equippedCustomization };
@@ -352,7 +356,9 @@ export const PubgCustomizationLocker: React.FC<PubgCustomizationLockerProps> = (
 
   const handleEquip = (item: PubgCustomizationItem, variant?: string) => {
     const targetKey = `item_${item.categoryKey}`;
-    const nextEquipped = { ...localEquipped, [targetKey]: item.id };
+    let stored = localEquipped;
+    try { stored = JSON.parse(appStorage.getItem('INTACTICS_PUBG_EQUIPPED_SKINS') || '{}'); } catch (_) {}
+    const nextEquipped = { ...stored, [targetKey]: item.id };
     setLocalEquipped(nextEquipped);
     try {
       appStorage.setItem('INTACTICS_PUBG_EQUIPPED_SKINS', JSON.stringify(nextEquipped));

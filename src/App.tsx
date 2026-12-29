@@ -90,7 +90,7 @@ import { SwatOperatorUI } from "./components/SwatOperatorUI.tsx";
 import { WeaponGunsmith } from "./components/WeaponGunsmith.tsx";
 import { UnifiedLoadoutEditor, getArmorSlots, getUsedSlots, autoAdjustSlots } from "./components/UnifiedLoadoutEditor.tsx";
 import { getUserSquads, getOperatorByUsername, acceptInboxItem, declineInboxItem, squadIdentity } from "./lib/squadDb";
-import { claimCallsign, cloudCallsign, connectSquadCloud, publishOperator } from "./lib/squadCloud";
+import { claimCallsign, cloudCallsign, connectSquadCloud, notifySquadsChanged, publishOperator } from "./lib/squadCloud";
 import { useSquads } from "./lib/useSquads";
 import { GoogleLoginButton } from "./components/GoogleLoginButton.tsx";
 import { LegalDialog } from "./components/LegalDialog";
@@ -100,6 +100,8 @@ import { getStoredAccountsSync, saveStoredAccountsSync, initPermanentAccountsVau
 import { ALL_SPAWN_MAPS, getSpawn, isSpecialFor, spawnLabels, withSpawnMaps } from "./lib/pubgSpawns";
 import { describeSetup, estimatedFrom, type WeaponSetup } from "./lib/gunsmith";
 import { canUseGearCloud, pushGear, watchGear } from "./lib/accountCloud";
+import { addReport, forgetPersonal, MAP_LOADOUT, OBJECTIVES, onPersonalChange, PROGRESS, readEntries, readReports, saveEntries, switchPersonalOwner } from "./lib/personalData";
+import { flushPersonal, followPersonal } from "./lib/personalCloud";
 import { LoadoutPresets, type LoadoutPreset } from "./components/LoadoutPresets";
 import { sortWeapons, getWeaponStats, WeaponSortOption } from "./lib/weaponStats";
 import { WeaponSortDropdown } from "./components/WeaponSortDropdown";
@@ -474,6 +476,25 @@ const MapLoadoutAndVehiclesPreview: React.FC<MapLoadoutAndVehiclesPreviewProps> 
     </div>
   );
 };
+
+const DEFAULT_LOCKER: Record<string, string> = {
+  shirts: 'shirts_button_up_shirt',
+  pants: 'pants_511_tactec_pants',
+  gloves: 'gloves_no_gloves',
+  boots: 'boots_alto_maritime',
+  watch: 'watch_oath_bearer',
+  belts: 'belts_hailey_d3_belt',
+  facewear: 'facewear_goggles_clear',
+  nvgs: 'nvgs_standard_nvg'
+};
+
+// Before the first render, so that every screen starts with the values of the right account.
+try {
+  const name = JSON.parse(appStorage.getItem('INTACTICS_LOGGED_IN_USER') || 'null')?.username?.toLowerCase() || null;
+  switchPersonalOwner(name, name && getStoredAccountsSync()[name]);
+} catch (error) {
+  console.error('Reading the signed-in account failed:', error);
+}
 
 export default function App() {
   const { language, t } = useLanguage();
@@ -1246,8 +1267,13 @@ export default function App() {
 
   // Firebase Data States
   const [userAttachments, setUserAttachments] = useState<any>({});
-  const [userMapLoadouts, setUserMapLoadouts] = useState<any>({});
-  const [userObjectives, setUserObjectives] = useState<any>({});
+  const [userMapLoadouts, setUserMapLoadouts] = useState<any>(() => readEntries(MAP_LOADOUT));
+  const [userObjectives, setUserObjectivesState] = useState<any>(() => readEntries(OBJECTIVES));
+  const setUserObjectives = (change: (previous: Record<string, any>) => Record<string, any>) => {
+    const next = change(readEntries(OBJECTIVES));
+    saveEntries(OBJECTIVES, next);
+    setUserObjectivesState(next);
+  };
   const [userBlueprints, setUserBlueprints] = useState<any>({});
   const [sharedTacConfig, setSharedTacConfig] = useState<{
     initialFloor?: number;
@@ -1589,16 +1615,7 @@ export default function App() {
       const saved = appStorage.getItem('INTACTICS_EQUIPPED_CUSTOMIZATION');
       if (saved) return JSON.parse(saved);
     } catch (_) {}
-    return {
-      shirts: 'shirts_button_up_shirt',
-      pants: 'pants_511_tactec_pants',
-      gloves: 'gloves_no_gloves',
-      boots: 'boots_alto_maritime',
-      watch: 'watch_oath_bearer',
-      belts: 'belts_hailey_d3_belt',
-      facewear: 'facewear_goggles_clear',
-      nvgs: 'nvgs_standard_nvg'
-    };
+    return DEFAULT_LOCKER;
   });
 
   const handleEquipCustomizationItem = (item: CustomizationItem, variant?: string) => {
@@ -1696,7 +1713,7 @@ export default function App() {
   });
   const [isRestored, setIsRestored] = useState<boolean>(false);
   // Finished missions of this visit, shown on top of the Live Intel Feed.
-  const [missionReports, setMissionReports] = useState<{ id: string; mapId: string; rank: string; difficulty: string; at: number }[]>([]);
+  const [missionReports, setMissionReports] = useState<{ id: string; mapId: string; rank: string; difficulty: string; at: number }[]>(readReports);
 
   // Mobile immersive view states and persistent scroll details
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
@@ -1859,7 +1876,7 @@ export default function App() {
   };
 
   // Progression States
-  const [mapProgress, setMapProgress] = useState<any>({});
+  const [mapProgress, setMapProgress] = useState<any>(() => readEntries(PROGRESS));
   /** Photos of a map that may be shown now. Some wait until the outcome is saved. */
   const getPhotos = (map: any): string[] => [...(map.screenshots || []), ...(mapProgress[map.id] ? map.media || [] : [])];
   const renderWaitingPhotos = (map: any) => {
@@ -1895,12 +1912,9 @@ export default function App() {
           const accounts = getStoredAccountsSync();
           const userRecord = accounts[parsed.username.toLowerCase()];
           if (userRecord) {
-            setMapProgress(userRecord.mapProgress || {});
             setGlobalStandardLoadout(userRecord.globalStandardLoadout || DEFAULT_STANDARD_LOADOUT);
-            setUserMapLoadouts(userRecord.userMapLoadouts || {});
             setUserAttachments(userRecord.userAttachments || {});
             setLoadoutPresets(userRecord.loadoutPresets || {});
-            setUserObjectives(userRecord.userObjectives || {});
             setUserBlueprints(userRecord.userBlueprints || {});
           }
         }
@@ -2148,7 +2162,7 @@ export default function App() {
           if (checkedParam) {
             const checkedIds = checkedParam.split(',').filter(Boolean);
             if (checkedIds.length > 0) {
-              setUserObjectives((prev: any) => {
+              setUserObjectivesState((prev: any) => {
                 const currentMapObjs = prev[mapId] || {};
                 const next = {
                   ...prev,
@@ -2157,9 +2171,6 @@ export default function App() {
                     detailedChecked: checkedIds
                   }
                 };
-                try {
-                  appStorage.setItem('INTACTICS_USER_OBJECTIVES', JSON.stringify(next));
-                } catch (_) {}
                 return next;
               });
             }
@@ -2467,7 +2478,7 @@ export default function App() {
   };
 
   const handleEquipPubgWeaponSkin = (weaponId: string, skinId: string) => {
-    const next = { ...pubgEquippedSkins, [`weapon_${weaponId}`]: skinId };
+    const next = { ...readJson('INTACTICS_PUBG_EQUIPPED_SKINS'), [`weapon_${weaponId}`]: skinId };
     setPubgEquippedSkins(next);
     try {
       appStorage.setItem('INTACTICS_PUBG_EQUIPPED_SKINS', JSON.stringify(next));
@@ -2710,12 +2721,28 @@ export default function App() {
 
   /** Attachments and own loadouts of someone who is not signed in stay in this browser. */
   function loadGuestGear() {
-    const read = (key: string) => {
-      try { return JSON.parse(appStorage.getItem(key) || '{}') || {}; } catch { return {}; }
-    };
-    setUserAttachments(read('INTACTICS_GUEST_ATTACHMENTS'));
-    setLoadoutPresets(read('INTACTICS_GUEST_PRESETS'));
+    setUserAttachments(readJson('INTACTICS_GUEST_ATTACHMENTS'));
+    setLoadoutPresets(readJson('INTACTICS_GUEST_PRESETS'));
   }
+
+  function readJson(key: string): any {
+    try { return JSON.parse(appStorage.getItem(key) || '{}') || {}; } catch { return {}; }
+  }
+
+  /** Shows what the current account has stored: after signing in or out and after changes on another device. */
+  const showPersonal = () => {
+    setMapProgress(readEntries(PROGRESS));
+    setUserMapLoadouts(readEntries(MAP_LOADOUT));
+    setUserObjectivesState(readEntries(OBJECTIVES));
+    setMissionReports(readReports());
+    setPubgEquippedSkins(readJson('INTACTICS_PUBG_EQUIPPED_SKINS'));
+    const locker = readJson('INTACTICS_EQUIPPED_CUSTOMIZATION');
+    setEquippedCustomization(Object.keys(locker).length ? locker : DEFAULT_LOCKER);
+    setRonWeaponSortState((appStorage.getItem('INTACTICS_RON_WEAPON_SORT') as WeaponSortOption) || 'alphabetical');
+    setPubgWeaponSortState((appStorage.getItem('INTACTICS_PUBG_WEAPON_SORT') as WeaponSortOption) || 'alphabetical');
+    notifySquadsChanged();
+  };
+  useEffect(() => onPersonalChange(showPersonal), []);
 
   const isSignedIn = Boolean(dbUser && !dbUser.isAnonymous);
 
@@ -2749,7 +2776,8 @@ export default function App() {
     if (attachments && Object.keys(attachments).length) saveWeaponSetups(Object.fromEntries(Object.entries(attachments).map(([id, setup]) => [id, setup || {}])));
   };
 
-  const isGearInCloud = squadCloudState === 'ready' && canUseGearCloud(currentUser?.username);
+  const isGearInCloud = !['off', 'checking'].includes(squadCloudState) && canUseGearCloud(currentUser?.username);
+  useEffect(() => (isGearInCloud ? followPersonal(currentUser.username) : undefined), [isGearInCloud, currentUser?.username]);
   const gearSavedNote = isGearInCloud
     ? (language === 'de' ? 'Wird in deinem Konto gespeichert und erscheint auf allen Geräten, auf denen du mit Google angemeldet bist.' : 'Saved in your account and shown on every device where you are signed in with Google.')
     : isSignedIn
@@ -2815,12 +2843,9 @@ export default function App() {
     }
     setUserMapLoadouts(prev => {
       const updated = { ...prev, [mapId]: newLoadout };
-      syncUserDataToLocalDB({ userMapLoadouts: updated });
+      saveEntries(MAP_LOADOUT, { [mapId]: newLoadout });
       return updated;
     });
-    if (isVerifiedOwnerSession(dbUser?.uid)) {
-      setDoc(doc(db, 'artifacts', appId, 'users', dbUser.uid, 'mapLoadouts', mapId), newLoadout).catch(console.error);
-    }
   };
 
   /** What suits the mission, until the player changes it. */
@@ -2831,13 +2856,9 @@ export default function App() {
 
     setUserMapLoadouts(prev => {
       const updated = { ...prev, [mapId]: newLoadout };
-      syncUserDataToLocalDB({ userMapLoadouts: updated });
+      saveEntries(MAP_LOADOUT, { [mapId]: newLoadout });
       return updated;
     });
-
-    if (isVerifiedOwnerSession(dbUser?.uid)) {
-      setDoc(doc(db, 'artifacts', appId, 'users', dbUser.uid, 'mapLoadouts', mapId), newLoadout).catch(console.error);
-    }
   };
 
   const saveMapProgress = async () => {
@@ -2847,11 +2868,7 @@ export default function App() {
       [selectedMap.id]: { difficulty: tempDiff, rank: tempRank }
     };
     setMapProgress(updatedProgress);
-    syncUserDataToLocalDB({ mapProgress: updatedProgress });
-
-    if (isVerifiedOwnerSession(dbUser?.uid)) {
-      await setDoc(doc(db, 'artifacts', appId, 'users', dbUser.uid, 'progress', 'maps'), { records: updatedProgress }, { merge: true }).catch(console.error);
-    }
+    saveEntries(PROGRESS, updatedProgress);
 
     const reportMap = {
       'S': "LSPD SWAT reports complete tactical victory. Suspects neutralized or taken into custody with zero civilian casualties. A textbook display of tactical excellence.",
@@ -2870,7 +2887,8 @@ export default function App() {
 
     setUserMapReports(prev => ({ ...prev, [selectedMap.id]: newReport }));
 
-    setMissionReports(prev => [{ id: `report-${Date.now()}`, mapId: selectedMap.id, rank: tempRank, difficulty: tempDiff, at: Date.now() }, ...prev]);
+    addReport({ id: `report-${Date.now()}`, mapId: selectedMap.id, rank: tempRank, difficulty: tempDiff, at: Date.now() });
+    setMissionReports(readReports());
   };
 
   // Local Storage & IndexedDB Account Database Helpers (Never automatically deleted)
@@ -2895,6 +2913,11 @@ export default function App() {
       console.error('Error syncing user data:', err);
     }
   };
+
+  // The list of operators in this browser shows the ranks from the account record.
+  useEffect(() => {
+    syncUserDataToLocalDB({ mapProgress });
+  }, [mapProgress, currentUser?.username]);
 
   // Other operators see ranks and standard loadout in the dossier.
   useEffect(() => {
@@ -2948,12 +2971,11 @@ export default function App() {
     setDbUser({ uid: `local_${record.username}`, email: `${record.username}@intactics.user`, isAnonymous: false });
     appStorage.setItem('INTACTICS_LOGGED_IN_USER', JSON.stringify(savedUserSnapshot));
 
-    setMapProgress(record.mapProgress || {});
+    switchPersonalOwner(record.username, record);
+    showPersonal();
     setGlobalStandardLoadout(record.globalStandardLoadout || DEFAULT_STANDARD_LOADOUT);
-    setUserMapLoadouts(record.userMapLoadouts || {});
     setUserAttachments(record.userAttachments || {});
     setLoadoutPresets(record.loadoutPresets || {});
-    setUserObjectives(record.userObjectives || {});
     setUserBlueprints(record.userBlueprints || {});
 
     setShowAuthModal(false);
@@ -2990,12 +3012,11 @@ export default function App() {
         }
 
         const userRecord = accounts['superadminfortac'];
-        setMapProgress(userRecord.mapProgress || {});
+        switchPersonalOwner('superadminfortac', userRecord);
+        showPersonal();
         setGlobalStandardLoadout(userRecord.globalStandardLoadout || DEFAULT_STANDARD_LOADOUT);
-        setUserMapLoadouts(userRecord.userMapLoadouts || {});
         setUserAttachments(userRecord.userAttachments || {});
         setLoadoutPresets(userRecord.loadoutPresets || {});
-        setUserObjectives(userRecord.userObjectives || {});
         setUserBlueprints(userRecord.userBlueprints || {});
 
         attemptSuperadminEmailAuth(password).catch(() => {});
@@ -3052,12 +3073,12 @@ export default function App() {
         appStorage.setItem('INTACTICS_LOGGED_IN_USER', JSON.stringify(savedUserSnapshot));
 
         // Load fresh user data
-        setMapProgress({});
+        forgetPersonal(cleanUsername);
+        switchPersonalOwner(cleanUsername);
+        showPersonal();
         setGlobalStandardLoadout(DEFAULT_STANDARD_LOADOUT);
-        setUserMapLoadouts({});
         setUserAttachments({});
         setLoadoutPresets({});
-        setUserObjectives({});
         setUserBlueprints({});
 
         setShowAuthModal(false);
@@ -3088,14 +3109,14 @@ export default function App() {
 
   const handleLogout = () => {
     appStorage.removeItem('INTACTICS_LOGGED_IN_USER');
-    signOutCloudAuth().catch(() => {});
+    // The last changes still go to the account, unless there is no connection.
+    Promise.race([flushPersonal(), new Promise(resolve => setTimeout(resolve, 3000))]).finally(() => signOutCloudAuth().catch(() => {}));
+    switchPersonalOwner(null);
+    showPersonal();
     setCurrentUser(null);
     setDbUser({ uid: 'guest_operator', isAnonymous: true });
-    setMapProgress({});
     setGlobalStandardLoadout(DEFAULT_STANDARD_LOADOUT);
-    setUserMapLoadouts({});
     loadGuestGear();
-    setUserObjectives({});
     setUserBlueprints({});
     setShowProfileModal(false);
     setShowCompletionsList(false);
@@ -3875,6 +3896,7 @@ export default function App() {
               <button onClick={saveMapProgress} className="mt-4 w-full py-3 bg-white hover:bg-blue-600 hover:text-white text-black rounded-lg font-black uppercase text-[10px] transition-all flex justify-center items-center gap-1.5">
                 <Save size={14} /> {language === 'de' ? 'Ergebnis speichern' : 'Save Outcome'}
               </button>
+              <p data-outcome-note className="mt-3 text-[11px] leading-relaxed text-white/50">{gearSavedNote}</p>
             </GlassCard>
 
             {/* Mobile Adaptive Blueprint Planner */}
@@ -3978,6 +4000,7 @@ export default function App() {
                 <button onClick={saveMapProgress} className="mt-6 w-full py-4 bg-white hover:bg-blue-600 hover:text-white text-black rounded-xl font-black uppercase text-xs transition-all flex justify-center items-center gap-2">
                   <Save size={16} /> {language === 'de' ? 'Ergebnis speichern' : 'Save Outcome'}
                 </button>
+              <p data-outcome-note className="mt-3 text-[11px] leading-relaxed text-white/50">{gearSavedNote}</p>
               </GlassCard>
               }
               heading={(selectedMap.screenshots?.length > 0 || selectedMap.media?.length > 0 || isSuperadmin) && (
