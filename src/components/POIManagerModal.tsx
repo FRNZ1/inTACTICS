@@ -1,3 +1,4 @@
+import { getFloorLabel } from '../lib/floorNames';
 import React, { useState, useMemo } from 'react';
 import {
   Search, Filter, Trash2, Edit3, Plus, Shield, User,
@@ -780,7 +781,7 @@ export const POIManagerModal: React.FC<POIManagerModalProps> = ({
                         : [{ name: 'Ground Floor' }, { name: 'Upper Floor / Roof' }];
                       return bps.map((bp, idx) => (
                         <option key={`opt-bp-${bp.name || 'floor'}-${idx}`} value={idx}>
-                          Level {idx + 1}: {bp.name || `Floor ${idx + 1}`} (ID: {bp.id ?? idx})
+                          {targetMap?.blueprints?.length ? getFloorLabel(targetMap, idx) : bp.name || `Floor ${idx + 1}`}
                         </option>
                       ));
                     })()}

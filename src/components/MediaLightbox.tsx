@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, EyeOff, X } from 'lucide-react';
 import { fullSizeImage, localImage } from '../lib/localImage';
 import { useLanguage } from '../lib/i18n';
+import { showSpoiler, useIsCovered } from '../lib/spoilers';
 
 export interface LightboxState {
   isOpen: boolean;
@@ -55,6 +56,7 @@ export function MediaLightbox({ state, onChange }: Props) {
   const { isOpen, images, currentIndex, labels } = state;
   const count = images.length;
   const visible = isOpen && count > 0;
+  const isCovered = useIsCovered(images[currentIndex]);
   const [direction, setDirection] = useState(1);
   const dragged = useRef(false);
 
@@ -149,7 +151,17 @@ export function MediaLightbox({ state, onChange }: Props) {
                 }}
                 className="absolute inset-0 flex items-center justify-center p-4 pt-20 md:px-24 md:py-8 touch-pan-y"
               >
-                <SharpImage src={src} alt={label ?? ''} />
+                {isCovered ? (
+                  <button
+                    type="button"
+                    onClick={() => !dragged.current && showSpoiler(src)}
+                    className="flex flex-col items-center justify-center gap-2 w-full max-w-2xl aspect-video rounded-3xl bg-zinc-900 border border-white/15 text-white cursor-pointer"
+                  >
+                    <EyeOff size={32} />
+                    <span className="text-lg font-black uppercase">Spoiler</span>
+                    <span className="text-sm text-white/70">{de ? 'Klicken zum Zeigen' : 'Click to show'}</span>
+                  </button>
+                ) : <SharpImage src={src} alt={label ?? ''} />}
               </motion.div>
             </AnimatePresence>
 
@@ -166,7 +178,7 @@ export function MediaLightbox({ state, onChange }: Props) {
           </div>
 
           <div className="shrink-0 flex items-center justify-center gap-4 px-5 pt-3 pb-8 text-sm text-white">
-            {label && <span className="font-bold">{label}</span>}
+            {label && !isCovered && <span className="font-bold">{label}</span>}
             {count > 1 && <span className="font-mono text-white/60">{currentIndex + 1} / {count}</span>}
           </div>
         </motion.div>

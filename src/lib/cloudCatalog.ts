@@ -1,3 +1,4 @@
+import { WARRANTS, withWarrants } from './dlcs';
 import { appStorage } from './appStorage';
 import {
   collection,
@@ -31,6 +32,7 @@ export const DEFAULT_DLCS: { id: string; label: string }[] = [
   { id: 'ls_stories', label: 'LOS SUENOS' },
   { id: 'boiling_point', label: 'BOILING POINT' },
   { id: 'the_fifth_gate', label: 'THE FIFTH GATE' },
+  WARRANTS,
 ];
 
 const LEGACY_DEFAULT_DLC_IDS = [
@@ -65,7 +67,7 @@ export function normalizeDlcsOrder(raw: unknown): { id: string; label: string }[
   ) {
     return DEFAULT_DLCS.map((d) => ({ ...d }));
   }
-  return cleaned;
+  return withWarrants(cleaned);
 }
 
 export function markPendingLocalSync(hasPending: boolean) {

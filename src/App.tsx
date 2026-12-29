@@ -46,8 +46,15 @@ import {
 // --- DATA & CONSTANTS ---
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
 import { arrangePlans } from "./lib/planLayout";
+import { addSteamPhotos } from "./lib/steamPhotos";
 import { AmbientGlow } from "./components/AmbientGlow";
 import { MapPageTop } from "./components/MapPageTop";
+import { IntelPhoto } from "./components/IntelPhoto";
+import { isSpoiler } from "./lib/spoilers";
+import { DlcNotice } from "./components/DlcNotice";
+import { dlcBadge, dlcsToStore } from "./lib/dlcs";
+import { MapLoadoutPanel } from "./components/MapLoadoutPanel";
+import { buildRoleLoadout } from "./lib/mapLoadouts";
 import { useCardTilt } from "./lib/useCardTilt";
 import { MissionCaseFile } from "./components/MissionCaseFile";
 import { MapEditorDrawer, type MapEditorTab } from "./components/MapEditorDrawer";
@@ -241,7 +248,7 @@ const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({ searchQuery, setSearc
 // Helper function to return beautiful high-resolution vertical/horizontal screenshots for each map
 const getMapScreenshots = (map: any) => {
   const floors = (map.blueprints || []).map((bp: any) => bp.url);
-  const shots = [map.image, ...(map.screenshots || []), ...(map.game === 'pubg' ? floors : [])].filter(Boolean);
+  const shots = [map.image, ...(map.screenshots || []).filter((url: string) => !isSpoiler(url)), ...(map.game === 'pubg' ? floors : [])].filter(Boolean);
   const unique = Array.from(new Set(shots)) as string[];
   // Overview cards show a few photos only, the dossier has all of them (the wiki limits mass requests).
   return map.game === 'ron' ? unique.slice(0, 4) : unique;
@@ -997,7 +1004,7 @@ export default function App() {
     ]
   };
 
-  const allRonMapsRaw = deduplicateById(mergeWithCustomOverrides(RON_MAPS, customRonMaps)).filter(m => !deletedBaseMapIds.includes(m.id)).map(arrangePlans);
+  const allRonMapsRaw = deduplicateById(mergeWithCustomOverrides(RON_MAPS, customRonMaps)).filter(m => !deletedBaseMapIds.includes(m.id)).map(arrangePlans).map(addSteamPhotos);
   const allRonMaps = allRonMapsRaw.map(m => {
     if ((!m.mapObjectivesDetails || m.mapObjectivesDetails.length === 0) && !m.blueprints?.[0]?.url?.startsWith('data:image/svg')) {
       const defaultObjs = (m.objectives && m.objectives.length > 0 ? m.objectives : ['Bring Order to Chaos', 'Rescue Civilians', 'Neutralize Suspects']).map((objText: string, oIdx: number) => ({
@@ -1164,18 +1171,18 @@ export default function App() {
     updated[nextIndex] = temp;
     setDlcs(updated);
     try {
-      appStorage.setItem('INTACTICS_DLCS_V3', JSON.stringify(updated));
+      appStorage.setItem('INTACTICS_DLCS_V3', JSON.stringify(dlcsToStore(updated)));
     } catch (_) {}
-    saveCatalogConfigToCloud({ dlcs: updated }).catch(reportCloudError);
+    saveCatalogConfigToCloud({ dlcs: dlcsToStore(updated) }).catch(reportCloudError);
   };
 
   const deleteDlc = (dlcId: string) => {
     const updated = dlcs.filter(d => d.id !== dlcId);
     setDlcs(updated);
     try {
-      appStorage.setItem('INTACTICS_DLCS_V3', JSON.stringify(updated));
+      appStorage.setItem('INTACTICS_DLCS_V3', JSON.stringify(dlcsToStore(updated)));
     } catch (_) {}
-    saveCatalogConfigToCloud({ dlcs: updated }).catch(reportCloudError);
+    saveCatalogConfigToCloud({ dlcs: dlcsToStore(updated) }).catch(reportCloudError);
     if (activeDlc === dlcId) {
       setActiveDlc(updated[0]?.id || 'base');
     }
@@ -1192,9 +1199,9 @@ export default function App() {
     const updated = [...dlcs, { id, label: uppercaseLabel }];
     setDlcs(updated);
     try {
-      appStorage.setItem('INTACTICS_DLCS_V3', JSON.stringify(updated));
+      appStorage.setItem('INTACTICS_DLCS_V3', JSON.stringify(dlcsToStore(updated)));
     } catch (_) {}
-    saveCatalogConfigToCloud({ dlcs: updated }).catch(reportCloudError);
+    saveCatalogConfigToCloud({ dlcs: dlcsToStore(updated) }).catch(reportCloudError);
     setActiveDlc(id);
   };
 
@@ -1599,6 +1606,11 @@ export default function App() {
   const [activeWeaponCat, setActiveWeaponCat] = useState<string>('Assault Rifle');
 
   const [selectedMap, setSelectedMap] = useState<any>(null);
+  // The browser tab names the open map.
+  useEffect(() => {
+    const name = activeTab !== 'home' && selectedMap && (selectedMap.codename || selectedMap.name);
+    document.title = name ? `${name} | inTACTICS` : 'inTACTICS';
+  }, [activeTab, selectedMap?.codename, selectedMap?.name]);
   const [lastSelectedRonMap, setLastSelectedRonMap] = useState<any>(null);
   const [lastSelectedPubgMap, setLastSelectedPubgMap] = useState<any>(null);
 
@@ -2675,155 +2687,11 @@ export default function App() {
     }
   };
 
-  const handleLoadMapRecommendation = (mapId, overrides) => {
-    // 1. Fetch map context
-    const map = [...allRonMaps, ...allPubgMaps].find(m => m.id === mapId) || selectedMap;
-    const currentLoadout = userMapLoadouts[mapId] || globalStandardLoadout;
+  /** What suits the mission, until the player changes it. */
+  const recommendedLoadout = (mapId: string) => buildRoleLoadout(mapId, 'point', globalStandardLoadout.preferredSkins);
 
-    // 2. Decide parameters based on map circumstances
-    let recommendedArmor = 'heavy';
-    let recommendedHeadwear = ['helmet_ballistic'];
-    let recommendedLongTactical = 'util_mirror';
-    let isArmoredSuspects = true;
-
-    const lowerId = (mapId || '').toLowerCase();
-
-    if (lowerId.includes('gas') || lowerId.includes('station')) {
-      recommendedArmor = 'light';
-      recommendedHeadwear = ['helmet_ballistic'];
-      recommendedLongTactical = 'util_mirror';
-      isArmoredSuspects = false; // civilians & low armor thugs
-    } else if (lowerId.includes('valley') || lowerId.includes('tal')) {
-      recommendedArmor = 'light';
-      recommendedHeadwear = ['nvg']; // dark basement corridors
-      recommendedLongTactical = 'util_mirror';
-      isArmoredSuspects = true;
-    } else if (lowerId.includes('elephant') || lowerId.includes('schule')) {
-      recommendedArmor = 'heavy'; // active shooters, high tier weapons
-      recommendedHeadwear = ['helmet_ballistic'];
-      recommendedLongTactical = 'util_shield';
-      isArmoredSuspects = true;
-    } else if (lowerId.includes('neon') || lowerId.includes('club')) {
-      recommendedArmor = 'heavy';
-      recommendedHeadwear = ['gasmask']; // perfect for breaching club areas using CS gas
-      recommendedLongTactical = 'util_shield';
-      isArmoredSuspects = true;
-    } else if (lowerId.includes('port') || lowerId.includes('hafen')) {
-      recommendedArmor = 'heavy';
-      recommendedHeadwear = ['nvg']; // large night containers
-      recommendedLongTactical = 'util_launcher_flash';
-      isArmoredSuspects = true;
-    } else if (lowerId.includes('sanhok') || lowerId.includes('jungle')) {
-      recommendedArmor = 'light';
-      recommendedHeadwear = ['helmet_opcr_fast_le_high_cut_helmet'];
-      recommendedLongTactical = 'util_shield';
-      isArmoredSuspects = false;
-    }
-
-    // 3. Create recommended loadout template
-    let newLoadout = {
-      primary: currentLoadout.primary || 'f90',
-      primaryAttachments: currentLoadout.primaryAttachments || { Optics: 'opt_holo', Muzzle: null, Underbarrel: 'ub_vert', Overbarrel: ['ob_flash'] },
-      primaryMagsAP: isArmoredSuspects ? 3 : 1,
-      primaryMagsJHP: isArmoredSuspects ? 1 : 3,
-      secondary: currentLoadout.secondary || 'w_g19',
-      secondaryMagsAP: isArmoredSuspects ? 2 : 0,
-      secondaryMagsJHP: isArmoredSuspects ? 0 : 2,
-      armor: recommendedArmor,
-      headwear: recommendedHeadwear,
-      longTactical: recommendedLongTactical,
-      throwables: { util_flash: 0, util_cs: 0, util_stinger: 0, util_9bang: 0 },
-      devices: { util_c2: 0, util_taser: 0, util_lockpick: 0, util_spray: 0 },
-      preferredSkins: currentLoadout.preferredSkins || {
-        'heavy': 'lspd_black',
-        'light': 'lspd_black',
-        'stab_vest': 'detective',
-        'none': 'cop',
-        'helmet_opcr_fast_le_high_cut_helmet': 'default',
-        'nvg': 'gpnvg_black',
-        'gasmask': 'm50',
-        'flashgoggles': 'clear',
-        'mask_ballistic': 'black'
-      }
-    };
-
-    // Apply baseline throwables matching map strategy
-    if (lowerId.includes('gas')) {
-      newLoadout.throwables.util_flash = 2;
-      newLoadout.throwables.util_stinger = 1;
-      newLoadout.devices.util_taser = 1;
-      newLoadout.devices.util_spray = 1;
-    } else if (lowerId.includes('neon') || lowerId.includes('club')) {
-      newLoadout.throwables.util_cs = 3;
-      newLoadout.throwables.util_flash = 1;
-      newLoadout.devices.util_c2 = 1;
-      newLoadout.devices.util_taser = 1;
-    } else if (lowerId.includes('elephant')) {
-      newLoadout.throwables.util_9bang = 2;
-      newLoadout.throwables.util_flash = 2;
-      newLoadout.devices.util_c2 = 1;
-      newLoadout.devices.util_taser = 1;
-    } else if (lowerId.includes('valley')) {
-      newLoadout.throwables.util_cs = 2;
-      newLoadout.throwables.util_stinger = 1;
-      newLoadout.devices.util_lockpick = 1;
-      newLoadout.devices.util_c2 = 1;
-    } else {
-      newLoadout.throwables.util_flash = 2;
-      newLoadout.throwables.util_stinger = 1;
-      newLoadout.devices.util_c2 = 1;
-      newLoadout.devices.util_taser = 1;
-    }
-
-    // 4. Fill up all remaining slots greedily! "Dabei sollen immer alle Slots belegt werden."
-    const maxSlots = getArmorSlots(newLoadout.armor);
-    let attempts = 0;
-    while (getUsedSlots(newLoadout) < maxSlots && attempts < 100) {
-      attempts++;
-      const currentUsed = getUsedSlots(newLoadout);
-      const needed = maxSlots - currentUsed;
-
-      if (needed > 0) {
-        const totalPrimaryMags = newLoadout.primaryMagsAP + newLoadout.primaryMagsJHP;
-        const totalSecondaryMags = newLoadout.secondaryMagsAP + newLoadout.secondaryMagsJHP;
-
-        // First priority: ensure at least 4 primary magazines
-        if (totalPrimaryMags < 4) {
-          if (isArmoredSuspects) newLoadout.primaryMagsAP++;
-          else newLoadout.primaryMagsJHP++;
-          continue;
-        }
-
-        // Second priority: ensure at least 2 secondary magazines
-        if (totalSecondaryMags < 2) {
-          if (isArmoredSuspects) newLoadout.secondaryMagsAP++;
-          else newLoadout.secondaryMagsJHP++;
-          continue;
-        }
-
-        // Third priority: fill remaining capacity with appropriate throwables / devices
-        if (lowerId.includes('neon') && newLoadout.throwables.util_cs < 4) {
-          newLoadout.throwables.util_cs++;
-        } else if (lowerId.includes('elephant') && newLoadout.throwables.util_9bang < 3) {
-          newLoadout.throwables.util_9bang++;
-        } else if (newLoadout.throwables.util_flash < 4) {
-          newLoadout.throwables.util_flash++;
-        } else {
-          // Absolute fallback: AP/JHP primary mags
-          if (isArmoredSuspects) newLoadout.primaryMagsAP++;
-          else newLoadout.primaryMagsJHP++;
-        }
-      }
-    }
-
-    // Final safety adjustment
-    newLoadout = autoAdjustSlots(newLoadout, maxSlots);
-
-    // Apply with overrides if provided
-    if (overrides) {
-      newLoadout = { ...newLoadout, ...overrides };
-      newLoadout = autoAdjustSlots(newLoadout, maxSlots);
-    }
+  const handleLoadMapRecommendation = (mapId, loadout?) => {
+    const newLoadout = loadout || recommendedLoadout(mapId);
 
     setUserMapLoadouts(prev => {
       const updated = { ...prev, [mapId]: newLoadout };
@@ -3775,7 +3643,7 @@ export default function App() {
     }
 
     if (selectedMap && selectedMap.game === 'ron') {
-      const curMapLoadout = userMapLoadouts[selectedMap.id] || globalStandardLoadout;
+      const curMapLoadout = userMapLoadouts[selectedMap.id] || recommendedLoadout(selectedMap.id);
 
       return (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6 md:space-y-8 pt-0 md:-mt-6 pb-32 md:pb-20">
@@ -3795,7 +3663,7 @@ export default function App() {
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent pointer-events-none"></div>
                 <div className="absolute bottom-4 sm:bottom-6 left-4 sm:left-6 pr-4 pointer-events-none z-30">
-                  {selectedMap.codename && <span className="bg-red-600 text-white font-black px-2.5 sm:px-3 py-1 rounded-md text-[9px] sm:text-[11px] uppercase tracking-widest mb-1.5 sm:mb-2 inline-block shadow-lg">Operation: {selectedMap.codename}</span>}
+                  {selectedMap.codename && <span className="bg-red-600 text-white font-black px-2.5 sm:px-3 py-1 rounded-md text-[9px] sm:text-[11px] uppercase tracking-widest mb-1.5 sm:mb-2 inline-block shadow-lg">Operation: {selectedMap.codename}{dlcBadge(selectedMap.dlc, language) ? ` · ${dlcBadge(selectedMap.dlc, language)}` : ''}</span>}
                   <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white italic uppercase tracking-tighter leading-none drop-shadow-[0_4px_16px_rgba(0,0,0,0.8)]">{selectedMap.name}</h1>
                 </div>
               </div>
@@ -3817,15 +3685,7 @@ export default function App() {
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
                   {selectedMap.screenshots?.map((img, i) => (
-                    <GlassCard key={i} onClick={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className="aspect-video relative overflow-hidden cursor-pointer border border-transparent bg-black/20 backdrop-blur-[45px] hover:bg-white/[0.05]">
-                      <Img src={img} className="w-full h-full object-cover" alt="Intel" loading="lazy" referrerPolicy="no-referrer" />
-                      {selectedMap.screenshotLabels?.[img] && (
-                        <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
-                      )}
-                      <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                        <ZoomIn className="text-white opacity-80" size={16} />
-                      </div>
-                    </GlassCard>
+                    <div key={img}><IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} className="aspect-video w-full" onOpen={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} /></div>
                   ))}
                 </div>
               </div>
@@ -3911,6 +3771,8 @@ export default function App() {
               onUpdatePoi={(newPoi) => handleUpdateMap({ ...selectedMap, poi: newPoi })}
             />
 
+            <MapLoadoutPanel mapId={selectedMap.id} preferredSkins={globalStandardLoadout.preferredSkins} onTake={(loadout) => handleLoadMapRecommendation(selectedMap.id, loadout)} />
+
             {/* Mobile Custom Loadout Editor */}
             <UnifiedLoadoutEditor
               loadout={curMapLoadout}
@@ -3919,7 +3781,7 @@ export default function App() {
               armorOptions={armorOptions}
               utilitiesOptions={utilitiesOptions}
               showRecommendationBtn={true}
-              onLoadRecommendation={() => handleLoadMapRecommendation(selectedMap.id, selectedMap.recommendedLoadout)}
+              onLoadRecommendation={() => handleLoadMapRecommendation(selectedMap.id)}
               preferredSkins={globalStandardLoadout.preferredSkins}
               customization={equippedCustomization}
               onOpenCustomization={() => { setSelectedMap(null); setRonSubTab('loadout'); handleSelectLoadoutCategory('customization'); }}
@@ -3967,16 +3829,8 @@ export default function App() {
                    </h3>
               )}
               photos={selectedMap.screenshots || []}
-              renderPhoto={(img, i, size) => (
-                <GlassCard onClick={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className={`${size} relative overflow-hidden group cursor-pointer border border-transparent`}>
-                         <Img src={img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="Intel" loading="lazy" referrerPolicy="no-referrer" />
-                         {selectedMap.screenshotLabels?.[img] && (
-                           <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
-                         )}
-                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center pointer-events-none transition-colors">
-                            <ZoomIn className="text-white opacity-0 group-hover:opacity-100 transition-opacity" size={24} />
-                         </div>
-                       </GlassCard>
+              renderPhoto={(img, i, size, more) => (
+                <IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} more={more} className={size} onOpen={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} />
               )}
             >
               <div className="relative h-[420px] md:h-[540px] lg:h-[620px] rounded-[2rem] md:rounded-[3rem] overflow-hidden border border-white/20 shadow-2xl bg-zinc-950">
@@ -3989,7 +3843,7 @@ export default function App() {
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/10 to-transparent pointer-events-none"></div>
                 <div className="absolute bottom-6 md:bottom-12 left-6 md:left-12 pr-6 pointer-events-none z-30">
-                  {selectedMap.codename && <span className="bg-red-600 text-white font-black px-3 md:px-4 py-1 rounded-md text-[8px] md:text-xs uppercase tracking-widest mb-2 md:mb-4 inline-block shadow-lg">Operation: {selectedMap.codename}</span>}
+                  {selectedMap.codename && <span className="bg-red-600 text-white font-black px-3 md:px-4 py-1 rounded-md text-[8px] md:text-xs uppercase tracking-widest mb-2 md:mb-4 inline-block shadow-lg">Operation: {selectedMap.codename}{dlcBadge(selectedMap.dlc, language) ? ` · ${dlcBadge(selectedMap.dlc, language)}` : ''}</span>}
                   <h1 className="text-4xl md:text-6xl lg:text-7xl font-black text-white italic uppercase tracking-tighter leading-none drop-shadow-[0_4px_20px_rgba(0,0,0,0.85)]">{selectedMap.name}</h1>
                 </div>
               </div>
@@ -4051,7 +3905,8 @@ export default function App() {
               />
 
             {/* Custom Loadout settings for this specific map */}
-            <div>
+            <div className="space-y-6">
+              <MapLoadoutPanel mapId={selectedMap.id} preferredSkins={globalStandardLoadout.preferredSkins} onTake={(loadout) => handleLoadMapRecommendation(selectedMap.id, loadout)} />
               <UnifiedLoadoutEditor
                 loadout={curMapLoadout}
                 onChange={(field, val) => handleMapLoadoutChange(selectedMap.id, field, val, curMapLoadout)}
@@ -4059,7 +3914,7 @@ export default function App() {
                 armorOptions={armorOptions}
                 utilitiesOptions={utilitiesOptions}
                 showRecommendationBtn={true}
-                onLoadRecommendation={() => handleLoadMapRecommendation(selectedMap.id, selectedMap.recommendedLoadout)}
+                onLoadRecommendation={() => handleLoadMapRecommendation(selectedMap.id)}
                 preferredSkins={globalStandardLoadout.preferredSkins}
                       customization={equippedCustomization}
                       onOpenCustomization={() => handleSelectLoadoutCategory('customization')}
@@ -4229,6 +4084,8 @@ export default function App() {
           )}
         </div>
 
+        {ronSubTab === 'maps' && !searchQuery && <DlcNotice dlc={activeDlc} hasMaps={currentMaps.length > 0} />}
+
         <AnimatePresence mode="wait">
           {searchQuery ? (
              <motion.div key="ron-search-results" className="w-full">
@@ -4283,6 +4140,7 @@ export default function App() {
                         <div className="absolute bottom-8 left-8 right-8">
                           <div className="flex items-center gap-2 flex-wrap mb-1">
                             <p className="text-[10.5px] font-black uppercase text-red-500 tracking-[0.25em] font-mono">{m.codename || 'OPERATION'}</p>
+                            {dlcBadge(m.dlc, language) && <span className="text-[9px] font-black uppercase tracking-widest text-amber-300 bg-amber-500/15 border border-amber-400/40 px-2 py-0.5 rounded-md">{dlcBadge(m.dlc, language)}</span>}
                             {mapProgress[m.id] && (
                               <span className="text-[9px] font-black uppercase tracking-widest text-[#2563eb] font-mono bg-blue-600/15 border border-blue-500/30 px-2 py-0.5 rounded-md">
                                 {t('ron_completed', 'Completed')} ({mapProgress[m.id].rank})
@@ -4380,7 +4238,7 @@ export default function App() {
                               className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
                             >
                               <span className="text-[9px] font-black uppercase tracking-widest text-[#e31e24] font-mono bg-black/40 px-2 py-0.5 rounded-sm w-fit">
-                                Operation {m.codename || 'CODENAME'}
+                                Operation {m.codename || 'CODENAME'}{dlcBadge(m.dlc, language) ? ` · ${dlcBadge(m.dlc, language)}` : ''}
                               </span>
                               <h3 className="text-2xl font-black uppercase italic text-white tracking-tight mt-1">
                                 {m.name}
@@ -4449,7 +4307,7 @@ export default function App() {
                               className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
                             >
                               <span className="text-[9px] font-black uppercase tracking-widest text-[#e31e24] font-mono bg-black/40 px-2 py-0.5 rounded-sm w-fit">
-                                Operation {m.codename || 'CODENAME'}
+                                Operation {m.codename || 'CODENAME'}{dlcBadge(m.dlc, language) ? ` · ${dlcBadge(m.dlc, language)}` : ''}
                               </span>
                               <h3 className="text-2xl font-black uppercase italic text-white tracking-tight mt-1">
                                 {m.name}
@@ -5503,15 +5361,7 @@ export default function App() {
                 </h3>
                 <div className="grid grid-cols-2 gap-3">
                   {screenshots.map((img, i) => (
-                    <GlassCard key={i} onClick={() => setLightbox({ isOpen: true, images: screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className="aspect-video relative overflow-hidden cursor-pointer border border-transparent bg-black/20 backdrop-blur-[45px] hover:bg-white/[0.05]">
-                      <Img src={img} className="w-full h-full object-cover" alt="Intel" referrerPolicy="no-referrer" />
-                      {selectedMap.screenshotLabels?.[img] && (
-                        <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
-                      )}
-                      <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                        <ZoomIn className="text-white opacity-80" size={16} />
-                      </div>
-                    </GlassCard>
+                    <div key={img}><IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} className="aspect-video w-full" onOpen={() => setLightbox({ isOpen: true, images: screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} /></div>
                   ))}
                 </div>
               </div>
@@ -5559,16 +5409,8 @@ export default function App() {
                   </h3>
               )}
               photos={screenshots}
-              renderPhoto={(img, i, size) => (
-                <GlassCard onClick={() => setLightbox({ isOpen: true, images: screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className={`${size} relative overflow-hidden group cursor-pointer border border-transparent`}>
-                        <Img src={img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="Intel" referrerPolicy="no-referrer" />
-                        {selectedMap.screenshotLabels?.[img] && (
-                        <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
-                      )}
-                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center pointer-events-none transition-colors">
-                          <ZoomIn className="text-white opacity-0 group-hover:opacity-100 transition-opacity" size={24} />
-                        </div>
-                      </GlassCard>
+              renderPhoto={(img, i, size, more) => (
+                <IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} more={more} className={size} onOpen={() => setLightbox({ isOpen: true, images: screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} />
               )}
             >
               <div className="relative h-[420px] md:h-[540px] lg:h-[620px] rounded-[2rem] md:rounded-[3rem] overflow-hidden border border-white/20 shadow-2xl bg-zinc-950">

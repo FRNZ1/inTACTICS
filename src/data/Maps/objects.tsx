@@ -16,7 +16,8 @@ import { useMapView } from '../../lib/useMapView';
 import { arrangePlans, forgetPosition, getPlanKey, getPlanView, getShownPosition, joinBluePlans, moveOldDrawings, placeOnPlan, type PlanView } from '../../lib/planLayout';
 import { getPlacePosition, getPlaces, PLACE_NAMES, type Place, type PlaceKind } from '../../lib/markerPositions';
 import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
-import { StairsWindow, type StairsExit } from '../../components/StairsWindow';
+import { getFloorLabel, getFloorOrder, hasFixedFloorOrder, renameFloor } from '../../lib/floorNames';
+import { PlanCrop, StairsWindow, type StairsExit } from '../../components/StairsWindow';
 import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from '../../components/TacticalGlobalToast';
@@ -246,7 +247,8 @@ export const TacticalBlueprint = ({
     const [arePlansHidden, setArePlansHidden] = useState(false);
     const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
     const [activeTool, setActiveTool] = useState('pan'); // 'pan' | 'move' | 'breach' | 'hold' | 'suspect'
-    const [showObjectives, setShowObjectives] = useState(true);
+    // Markers would give away where everything is, so they start hidden. Editing needs them.
+    const [showObjectives, setShowObjectives] = useState(false);
     const [activeObjHighlight, setActiveObjHighlight] = useState(null);
 
     const [selectedEntryPointId, setSelectedEntryPointId] = useState(entryPoints[0]?.id || null);
@@ -321,6 +323,10 @@ export const TacticalBlueprint = ({
             }
         })()
     );
+    useEffect(() => {
+        setShowFloorObjects(isSuperadmin);
+        setShowObjectives(isSuperadmin);
+    }, [map?.id, isSuperadmin]);
 
     // Bulletproof window-level drag tracking for tactical mission objects & POIs
     useEffect(() => {
@@ -417,7 +423,7 @@ export const TacticalBlueprint = ({
     const [isSoftOpen, setIsSoftOpen] = useState(true);
     
     // Quick floor objects layer visibility state (default enabled for tactical awareness)
-    const [showFloorObjects, setShowFloorObjects] = useState<boolean>(true);
+    const [showFloorObjects, setShowFloorObjects] = useState<boolean>(false);
     
     // Core Route state (synced with Squad context)
     const [markersData, setMarkersData] = useState<Markers>(NO_MARKERS);
@@ -591,7 +597,7 @@ export const TacticalBlueprint = ({
             const index = customModal.index;
             if (val && index !== undefined && index >= 0 && index < blueprints.length) {
                 const updated = [...blueprints];
-                updated[index] = { ...updated[index], name: val };
+                updated[index] = renameFloor(map, updated[index], val);
                 updateBlueprints(updated);
             }
         } else if (customModal.type === 'delete_floor') {
@@ -803,6 +809,8 @@ export const TacticalBlueprint = ({
 
     // Load saved preferences on mount or map change
     useEffect(() => {
+        // The floor where the team arrives.
+        const startFloor = blueprints[entryPoints[0]?.floor ?? 0] ? entryPoints[0]?.floor ?? 0 : 0;
         if (typeof initialFloor === 'number' || initialPlan || initialEntryPointId) {
             return;
         }
@@ -821,7 +829,7 @@ export const TacticalBlueprint = ({
                 if (prefs.activeFloor !== undefined) {
                     setActiveFloor(prefs.activeFloor);
                 } else {
-                    setActiveFloor(0);
+                    setActiveFloor(startFloor);
                 }
                 if (prefs.activePlan !== undefined) {
                     setActivePlan(prefs.activePlan);
@@ -838,9 +846,8 @@ export const TacticalBlueprint = ({
             }
         } else {
             // Default reset
-            const defaultEp = entryPoints.find(ep => (ep.floor ?? 0) === 0) || entryPoints[0];
-            setSelectedEntryPointId(defaultEp?.id || null);
-            setActiveFloor(0);
+            setSelectedEntryPointId(entryPoints[0]?.id || null);
+            setActiveFloor(startFloor);
             setActivePlan('Plan A');
             setActiveTeam('blue');
         }
@@ -1217,7 +1224,7 @@ export const TacticalBlueprint = ({
             saveUserPreferences({ activePlan: plan });
         };
         const showFloor = (by: number) => {
-            if (blueprints.length > 1) handleFloorChange(step(blueprints.length, activeFloor, by));
+            if (blueprints.length > 1) handleFloorChange(floorOrder[step(blueprints.length, floorOrder.indexOf(activeFloor), by)]);
         };
         const tool = canDraw && !e.repeat && PLANNER_TOOLS.find(entry => entry.key.toLowerCase() === key);
         const actions: Record<string, () => void> = {
@@ -1398,6 +1405,8 @@ export const TacticalBlueprint = ({
         }
         return image;
     };
+    const floorMap = { id: map?.id, blueprints };
+    const floorOrder = getFloorOrder(floorMap);
     const activeBlueprint = blueprints[activeFloor] || blueprints[0];
     const displayImage = getPlanImage(activeBlueprint, activePlan);
 
@@ -1406,7 +1415,7 @@ export const TacticalBlueprint = ({
 
     // --- STAIRS: a click leads to the floor where one comes out ---
     const places = getPlaces(map?.id).filter((place) => blueprints[place.floor]);
-    const getFloorName = (floor: number) => blueprints[floor]?.name || `${floor + 1}`;
+    const getFloorName = (floor: number) => getFloorLabel(floorMap, floor);
     const isArrivalShown = arrival && arrival.mapId === map?.id && arrival.floor === activeFloor && arrival.plan === activePlan;
     /** Exits of a staircase, one entry per floor. If the plan shown lacks the exit, Plan Blue1 shows it. */
     const getExits = (stairs: Place): StairsExit[] => {
@@ -1424,6 +1433,39 @@ export const TacticalBlueprint = ({
             }
             return null;
         }).filter((exit) => exit !== null);
+    };
+    /** Part of the floor plan with the entry point. If the plan shown lacks it, Plan Blue1 shows it. */
+    const getEntryPointView = (ep: any) => {
+        const floor = blueprints[ep?.floor ?? 0];
+        if (!floor) return null;
+        for (const plan of [activePlan, 'Plan Blue1']) {
+            const image = getPlanImage(floor, plan);
+            const point = image && getShownPosition(ep, getPlanView(map, floor, plan, image));
+            if (point) return { image, points: [point] };
+        }
+        return null;
+    };
+    /** Without a text of its own only the floor is worth reading. */
+    const getEntryPointInfo = (ep: any) => {
+        const floor = getFloorName(ep?.floor ?? 0);
+        return !ep?.desc || /^(Insertion point\.|Einstiegspunkt\.)$/.test(ep.desc) ? floor : `${floor} · ${ep.desc}`;
+    };
+    const chooseEntryPoint = (ep: any) => {
+        const floor = ep.floor ?? 0;
+        setSelectedEntryPointId(ep.id);
+        if (blueprints[floor] && floor !== activeFloor) {
+            setActiveFloor(floor);
+            mapView.reset();
+        }
+        saveUserPreferences({ selectedEntryPointId: ep.id, activeFloor: floor });
+        setIsEntryPointModalOpen(false);
+    };
+    const renderEntryPointPicture = (ep: any, className: string) => {
+        const view = getEntryPointView(ep);
+        if (view) return <PlanCrop {...view} isInverted={isInverted} className={className} />;
+        return ep?.previewImage
+            ? <Img src={ep.previewImage} className={`${className} object-cover`} alt={ep.name} />
+            : <span className={`${className} flex items-center justify-center text-white/20`}><Flag size={28} /></span>;
     };
     const takeStairs = (exit: StairsExit, isPlanner: boolean) => {
         setOpenStairs(null);
@@ -1454,7 +1496,7 @@ export const TacticalBlueprint = ({
     const renderStairsWindow = (isPlanner: boolean) => {
         const stairs = openStairs && places.find((place) => place.id === openStairs.id && place.floor === activeFloor);
         const point = stairs && getPlacePosition(stairs, planView);
-        if (!stairs || !point || !showFloorObjects || (!openStairs.isChoice && floorItems.some(isPreviewed))) return null;
+        if (!stairs || !point || (!openStairs.isChoice && floorItems.some(isPreviewed))) return null;
         return <StairsWindow x={point.x} y={point.y} exits={getExits(stairs)} isInverted={isInverted} onTake={openStairs.isChoice ? (exit) => takeStairs(exit, isPlanner) : undefined} onClose={() => setOpenStairs(null)} />;
     };
 
@@ -1493,7 +1535,7 @@ export const TacticalBlueprint = ({
             poiType: 'civilian' as const,
             floor: c.floor ?? (c.floorId !== undefined ? Number(c.floorId) : 0),
             floorId: c.floorId ?? c.floor ?? 0,
-            floorName: c.floorName || blueprints[c.floor ?? 0]?.name || `Floor ${(c.floor ?? 0) + 1}`,
+            floorName: getFloorName(c.floor ?? 0),
             x: c.x ?? (idx === 0 ? 35 : 30 + (idx * 16) % 55),
             y: c.y ?? (idx === 0 ? 45 : 40 + (idx * 14) % 45)
         })),
@@ -1504,7 +1546,7 @@ export const TacticalBlueprint = ({
             poiType: 'suspect' as const,
             floor: s.floor ?? (s.floorId !== undefined ? Number(s.floorId) : 0),
             floorId: s.floorId ?? s.floor ?? 0,
-            floorName: s.floorName || blueprints[s.floor ?? 0]?.name || `Floor ${(s.floor ?? 0) + 1}`,
+            floorName: getFloorName(s.floor ?? 0),
             x: s.x ?? (idx === 0 ? 72 : 55 + (idx * 16) % 35),
             y: s.y ?? (idx === 0 ? 38 : 30 + (idx * 15) % 45)
         }))
@@ -2181,7 +2223,7 @@ export const TacticalBlueprint = ({
                         </svg>
 
                         {/* Stairs and further places. Small, so that they do not cover the plan. */}
-                        {showFloorObjects && places.filter((place) => place.floor === activeFloor).map((place) => {
+                        {places.filter((place) => place.floor === activeFloor && (showFloorObjects || place.exits)).map((place) => {
                             const point = getPlacePosition(place, planView);
                             if (!point) return null;
                             const PlaceIcon = PLACE_ICONS[place.kind];
@@ -2229,7 +2271,7 @@ export const TacticalBlueprint = ({
                         })}
 
                         {/* Unified Floor Objects (Entry Points & Objectives & POIs) */}
-                        {(interactive || showFloorObjects || isSuperadmin) && floorItems.filter((item) => !item.offPlan).map((item, itemIdx) => {
+                        {showFloorObjects && floorItems.filter((item) => !item.offPlan).map((item, itemIdx) => {
                             const isEp = item.itemType === 'entryPoint';
                             const isSelectedEp = isEp && selectedEntryPointId === item.rawId;
                             const isObjCompleted = !isEp && item.isCompleted;
@@ -2409,7 +2451,7 @@ export const TacticalBlueprint = ({
                 </div>
             </div>
             {interactive === isFullscreen && renderStairsWindow(interactive)}
-            {(interactive || showFloorObjects || isSuperadmin) && interactive === isFullscreen && renderItemPopup()}
+            {showFloorObjects && interactive === isFullscreen && renderItemPopup()}
             {interactive && renderItemCard(true)}
             {planNotes.length > 0 && (
                 <div className={`absolute left-3 right-3 z-30 flex justify-center pointer-events-none ${interactive ? 'bottom-6 pr-16' : 'bottom-10'}`}>
@@ -2540,7 +2582,7 @@ export const TacticalBlueprint = ({
                             <Layers size={12} className="text-red-500" />
                             <span>{language === 'de' ? 'Etage:' : 'Floor:'}</span>
                         </span>
-                        {blueprints.map((bp, idx) => (
+                        {floorOrder.map((idx) => ({ bp: blueprints[idx], idx })).map(({ bp, idx }) => (
                             <div key={`bp-tab-${bp.name || 'floor'}-${idx}`} className="flex items-center shrink-0">
                                 <button
                                     onClick={() => { handleFloorChange(idx); mapView.reset(); }}
@@ -2549,19 +2591,16 @@ export const TacticalBlueprint = ({
                                             ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]'
                                             : 'text-white/60 hover:text-white hover:bg-white/5'
                                     }`}
-                                    title={`Etage: ${bp.name}`}
+                                    title={`${language === 'de' ? 'Etage' : 'Floor'}: ${getFloorName(idx)}`}
                                 >
-                                    <span>{bp.name}</span>
-                                    {blueprints.length > 1 && (
-                                        <span className="text-[8px] opacity-70 font-mono">L{idx}</span>
-                                    )}
+                                    <span>{getFloorName(idx)}</span>
                                 </button>
                                 {isSuperadmin && blueprints.length > 1 && (
                                     <button
                                         type="button"
                                         onClick={(e) => { e.stopPropagation(); deleteFloor(idx); }}
                                         className="ml-0.5 px-1 py-0.5 text-[9px] font-bold text-white/40 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors cursor-pointer"
-                                        title={language === 'de' ? `Etage "${bp.name}" entfernen` : `Remove floor "${bp.name}"`}
+                                        title={language === 'de' ? `Etage "${getFloorName(idx)}" entfernen` : `Remove floor "${getFloorName(idx)}"`}
                                     >
                                         ✕
                                     </button>
@@ -2624,29 +2663,21 @@ export const TacticalBlueprint = ({
             {/* Entry Point Selector - Tactical Loadout Card Style */}
             {entryPoints.length > 0 && (
                 <div className="space-y-3">
-                    <h4 className="text-[10px] uppercase font-black tracking-[0.2em] text-white/40 border-b border-white/10 pb-2">Selected Entry Point</h4>
+                    <h4 className="text-[10px] uppercase font-black tracking-[0.2em] text-white/40 border-b border-white/10 pb-2">{language === 'de' ? 'Einstiegspunkt' : 'Entry point'}</h4>
                     <div
                         onClick={() => setIsEntryPointModalOpen(true)}
                         className="flex items-center gap-4 bg-black/60 border border-white/10 hover:border-green-500/50 rounded-2xl p-4 cursor-pointer transition-all shadow-xl group"
                     >
                         <div className="w-28 h-20 bg-white/5 rounded-xl p-1 flex items-center justify-center border border-white/5 overflow-hidden shrink-0">
-                            {selectedEntryPoint?.previewImage ? (
-                                <Img
-                                    src={selectedEntryPoint.previewImage}
-                                    className="w-full h-full object-cover rounded-lg transition-transform group-hover:scale-105"
-                                    alt={selectedEntryPoint.name}
-                                />
-                            ) : (
-                                <Flag size={28} className="text-white/20" />
-                            )}
+                            {renderEntryPointPicture(selectedEntryPoint, 'w-full h-full rounded-lg')}
                         </div>
                         <div className="flex-1 overflow-hidden">
                             <p className="text-[10px] text-green-500 uppercase font-black tracking-widest mb-1 flex items-center gap-1.5">
                                 <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                                Entry Active
+                                {language === 'de' ? `Ausgewählt, ${entryPoints.length} möglich` : `Selected, ${entryPoints.length} available`}
                             </p>
                             <p className="text-lg font-black text-white uppercase truncate">{selectedEntryPoint?.name}</p>
-                            <p className="text-xs text-white/40 truncate mt-0.5">{selectedEntryPoint?.desc}</p>
+                            <p className="text-xs text-white/40 truncate mt-0.5">{getEntryPointInfo(selectedEntryPoint)}</p>
                         </div>
                         <ChevronDown className="text-white/20 group-hover:text-white/60 transition-colors mr-2 shrink-0" />
                     </div>
@@ -2662,10 +2693,10 @@ export const TacticalBlueprint = ({
                         </span>
                         <div className="flex items-center gap-2 min-w-0">
                             <span className="text-xs font-black uppercase tracking-wider text-white truncate">
-                                Objects Level {activeFloor} ({floorObjectCount})
+                                {language === 'de' ? 'Marker' : 'Markers'}: {getFloorName(activeFloor)} ({floorObjectCount})
                             </span>
                             <span className="text-[9px] font-mono text-white/50 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider hidden sm:inline-flex items-center gap-1 shrink-0">
-                                Ausgeblendet
+                                {language === 'de' ? 'Ausgeblendet, Spoiler' : 'Hidden, spoilers'}
                             </span>
                         </div>
                     </div>
@@ -2679,7 +2710,7 @@ export const TacticalBlueprint = ({
                         title="Objekt-Ebene einblenden"
                     >
                         <Eye size={13} className="text-emerald-400" />
-                        <span>Show Objects</span>
+                        <span>{language === 'de' ? 'Marker zeigen' : 'Show markers'}</span>
                     </button>
                 </div>
             ) : (
@@ -2690,7 +2721,7 @@ export const TacticalBlueprint = ({
                                 <Eye size={14} />
                             </span>
                             <span className="text-xs font-black uppercase tracking-wider text-white truncate">
-                                Objects Level {activeFloor} ({floorObjectCount})
+                                {language === 'de' ? 'Marker' : 'Markers'}: {getFloorName(activeFloor)} ({floorObjectCount})
                             </span>
                             <span className="text-[9px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider hidden sm:inline-block shrink-0">
                                 {language === 'de' ? 'Eingeblendet' : 'Visible'}
@@ -2708,7 +2739,7 @@ export const TacticalBlueprint = ({
                             title="Objekt-Ebene ausblenden"
                         >
                             <EyeOff size={12} className="text-white/60" />
-                            <span>Hide Objects</span>
+                            <span>{language === 'de' ? 'Marker ausblenden' : 'Hide markers'}</span>
                         </button>
                     </div>
 
@@ -2844,19 +2875,19 @@ export const TacticalBlueprint = ({
                         {/* --- FLOOR IN-EDIT SWITCHER BUTTONS DIRECTLY ON TOOLBAR --- */}
                         {(blueprints.length > 1 || isSuperadmin) && (
                             <div className="flex items-center bg-white/5 rounded-xl p-1 border border-white/10 shrink-0 select-none gap-1 mr-1">
-                                {blueprints.map((bp, idx) => (
+                                {floorOrder.map((idx) => ({ bp: blueprints[idx], idx })).map(({ bp, idx }) => (
                                     <div key={`bp-toolbar-${bp.name || 'floor'}-${idx}`} className="flex items-center gap-1 bg-black/30 border border-white/5 rounded-lg p-0.5">
                                         <button
                                             onClick={() => handleFloorChange(idx)}
                                             className={`px-3 py-1 text-[10px] font-black uppercase rounded-md transition-all ${activeFloor === idx ? 'bg-red-650 text-white' : 'text-white/40 hover:text-white'}`}
                                         >
-                                            {bp.name}
+                                            {getFloorName(idx)}
                                         </button>
                                         
                                         {isSuperadmin && (
                                             <div className="flex items-center border-l border-white/10 pl-1 ml-0.5">
                                                 {/* Reordering Controls */}
-                                                {idx > 0 && (
+                                                {idx > 0 && !hasFixedFloorOrder(floorMap) && (
                                                     <button 
                                                         onClick={() => moveFloor(idx, 'left')}
                                                         className="text-[9px] text-white/40 hover:text-white px-0.5"
@@ -2865,7 +2896,7 @@ export const TacticalBlueprint = ({
                                                         ◀
                                                     </button>
                                                 )}
-                                                {idx < blueprints.length - 1 && (
+                                                {idx < blueprints.length - 1 && !hasFixedFloorOrder(floorMap) && (
                                                     <button 
                                                         onClick={() => moveFloor(idx, 'right')}
                                                         className="text-[9px] text-white/40 hover:text-white px-0.5"
@@ -3902,7 +3933,7 @@ export const TacticalBlueprint = ({
                 <div className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-2xl flex flex-col animate-fadeIn">
                     <div className="flex items-center justify-between p-6 border-b border-white/10 bg-black/40">
                         <h2 className="text-2xl font-black uppercase italic tracking-tighter text-white flex items-center gap-3">
-                            <Flag className="text-green-500" /> Select Entry Point
+                            <Flag className="text-green-500" /> {language === 'de' ? 'Einstiegspunkt wählen' : 'Select entry point'}
                         </h2>
                         <button onClick={() => setIsEntryPointModalOpen(false)} className="p-2 bg-white/5 hover:bg-red-500 text-white rounded-full transition-all">
                             <X size={20} />
@@ -3911,43 +3942,31 @@ export const TacticalBlueprint = ({
 
                     <div className="flex-1 overflow-y-auto p-6 md:p-12">
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-7xl mx-auto">
-                            {entryPoints.filter(ep => (ep.floor ?? 0) === activeFloor).map(ep => (
+                            {entryPoints.map(ep => (
                                 <div
                                     key={ep.id}
-                                    onClick={() => {
-                                        setSelectedEntryPointId(ep.id);
-                                        saveUserPreferences({ selectedEntryPointId: ep.id });
-                                        setIsEntryPointModalOpen(false);
-                                    }}
+                                    onClick={() => chooseEntryPoint(ep)}
                                     className={`flex flex-col rounded-3xl border cursor-pointer group overflow-hidden transition-all duration-300 ${selectedEntryPointId === ep.id
                                             ? 'bg-green-500/10 border-green-500 shadow-[0_0_30px_rgba(34,197,94,0.25)]'
                                             : 'bg-white/[0.02] border-white/10 hover:bg-white/[0.05] hover:border-white/25'
                                         }`}
                                 >
                                     <div className="aspect-video bg-white/5 relative overflow-hidden border-b border-white/10">
-                                        {ep.previewImage ? (
-                                            <Img
-                                                src={ep.previewImage}
-                                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                                alt={ep.name}
-                                            />
-                                        ) : (
-                                            <div className="absolute inset-0 flex items-center justify-center text-white/10"><Flag size={48} /></div>
-                                        )}
+                                        {renderEntryPointPicture(ep, 'w-full h-full')}
                                         {selectedEntryPointId === ep.id && (
                                             <div className="absolute top-4 right-4 bg-green-500 text-black text-[10px] font-black px-3 py-1.5 rounded-lg shadow-lg uppercase tracking-wider">
-                                                Activated
+                                                {language === 'de' ? 'Ausgewählt' : 'Selected'}
                                             </div>
                                         )}
                                     </div>
                                     <div className="p-5 flex-1 flex flex-col justify-between">
                                         <div>
                                             <h4 className="text-lg font-black uppercase text-white tracking-wide mb-1.5">{ep.name}</h4>
-                                            <p className="text-xs text-white/50 leading-relaxed">{ep.desc}</p>
+                                            <p className="text-xs text-white/50 leading-relaxed">{getEntryPointInfo(ep)}</p>
                                         </div>
                                         {selectedEntryPointId !== ep.id && (
                                             <button className="w-full mt-6 py-2.5 bg-white/5 group-hover:bg-white/10 border border-white/10 group-hover:border-white/20 text-white text-[11px] font-black uppercase tracking-widest rounded-xl transition-all">
-                                                Select Entry
+                                                {language === 'de' ? 'Auswählen' : 'Select'}
                                             </button>
                                         )}
                                     </div>
@@ -4121,7 +4140,7 @@ export const TacticalBlueprint = ({
                                             }}
                                         >
                                             {blueprints.map((bp, idx) => (
-                                                <option key={`bp-spawn-opt-${bp.name || 'floor'}-${idx}`} value={idx}>{bp.name || `Floor ${idx + 1}`}</option>
+                                                <option key={`bp-spawn-opt-${bp.name || 'floor'}-${idx}`} value={idx}>{getFloorName(idx)}</option>
                                             ))}
                                         </select>
                                     </div>
@@ -4422,7 +4441,7 @@ export const TacticalBlueprint = ({
                                                 onChange={e => setSpawnEpFloor(parseInt(e.target.value, 10))}
                                             >
                                                 {blueprints.map((bp, idx) => (
-                                                    <option key={idx} value={idx}>{bp.name || `Floor ${idx + 1}`}</option>
+                                                    <option key={idx} value={idx}>{getFloorName(idx)}</option>
                                                 ))}
                                             </select>
                                         </div>
@@ -4559,7 +4578,7 @@ export const TacticalBlueprint = ({
                                             onChange={e => setSpawnObjFloor(parseInt(e.target.value, 10))}
                                         >
                                             {blueprints.map((bp, idx) => (
-                                                <option key={idx} value={idx}>{bp.name || `Floor ${idx + 1}`}</option>
+                                                <option key={idx} value={idx}>{getFloorName(idx)}</option>
                                             ))}
                                         </select>
                                     </div>
@@ -4689,7 +4708,7 @@ export const TacticalBlueprint = ({
                                               onChange={e => setNewCivFloor(parseInt(e.target.value, 10))}
                                           >
                                               {blueprints.map((bp, idx) => (
-                                                  <option key={idx} value={idx}>Level {idx + 1}: {bp.name || `Floor ${idx + 1}`} (ID: {idx})</option>
+                                                  <option key={idx} value={idx}>Level {idx + 1}: {getFloorName(idx)} (ID: {idx})</option>
                                               ))}
                                           </select>
                                       </div>
@@ -4962,7 +4981,7 @@ export const TacticalBlueprint = ({
                                               <div key={`bp-admin-${bp.name || 'floor'}-${idx}`} className="bg-black/35 border border-white/5 rounded-xl p-3.5 space-y-3">
                                                   <div className="flex justify-between items-center border-b border-white/5 pb-2">
                                                       <div className="flex items-center gap-2">
-                                                          <span className="text-xs font-black text-white uppercase">{bp.name}</span>
+                                                          <span className="text-xs font-black text-white uppercase">{getFloorName(idx)}</span>
                                                           {activeFloor === idx ? (
                                                               <span className="text-[8px] bg-red-600/20 text-red-400 border border-red-500/30 px-1.5 py-0.5 rounded font-mono uppercase font-bold">Active</span>
                                                           ) : (
@@ -5001,8 +5020,8 @@ export const TacticalBlueprint = ({
                                                                       isOpen: true,
                                                                       type: 'rename_floor',
                                                                       title: 'Rename Floor',
-                                                                      message: `Enter new name for "${bp.name}":`,
-                                                                      inputValue: bp.name,
+                                                                      message: `Enter new name for "${getFloorName(idx)}":`,
+                                                                      inputValue: getFloorName(idx),
                                                                       index: idx
                                                                   });
                                                               }}
@@ -5206,7 +5225,7 @@ export const TacticalBlueprint = ({
                                                         onChange={(e) => setEditingEpFloor(parseInt(e.target.value, 10))}
                                                     >
                                                         {blueprints.map((bp, idx) => (
-                                                            <option key={idx} value={idx}>{bp.name || `Floor ${idx + 1}`}</option>
+                                                            <option key={idx} value={idx}>{getFloorName(idx)}</option>
                                                         ))}
                                                     </select>
                                                 </div>
@@ -5376,7 +5395,7 @@ export const TacticalBlueprint = ({
                                                         onChange={(e) => setEditingObjFloor(parseInt(e.target.value, 10))}
                                                     >
                                                         {blueprints.map((bp, idx) => (
-                                                            <option key={idx} value={idx}>{bp.name || `Floor ${idx + 1}`}</option>
+                                                            <option key={idx} value={idx}>{getFloorName(idx)}</option>
                                                         ))}
                                                     </select>
                                                 </div>
@@ -5573,7 +5592,7 @@ export const TacticalBlueprint = ({
                                                                     onChange={(e) => setEditingPoiFloor(parseInt(e.target.value, 10))}
                                                                 >
                                                                     {blueprints.map((bp, idx) => (
-                                                                        <option key={idx} value={idx}>Level {idx + 1}: {bp.name || `Floor ${idx + 1}`}</option>
+                                                                        <option key={idx} value={idx}>Level {idx + 1}: {getFloorName(idx)}</option>
                                                                     ))}
                                                                 </select>
                                                             </div>
@@ -5783,7 +5802,7 @@ export const TacticalBlueprint = ({
                                                                     onChange={(e) => setEditingPoiFloor(parseInt(e.target.value, 10))}
                                                                 >
                                                                     {blueprints.map((bp, idx) => (
-                                                                        <option key={idx} value={idx}>Level {idx + 1}: {bp.name || `Floor ${idx + 1}`}</option>
+                                                                        <option key={idx} value={idx}>Level {idx + 1}: {getFloorName(idx)}</option>
                                                                     ))}
                                                                 </select>
                                                             </div>

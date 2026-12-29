@@ -1,3 +1,4 @@
+import { IntelPhoto } from './IntelPhoto';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Activity, ArrowRight, CalendarDays, ChevronLeft, Lightbulb, MapPin } from 'lucide-react';
@@ -153,9 +154,7 @@ export function IntelArticle({ entry, language, onBack, onOpenMap, onPhoto }: { 
           {photos.length > 1 && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {photos.slice(0, 8).map((photo, index) => (
-                <button key={photo} type="button" onClick={() => onPhoto(index)} aria-label={entry.map.screenshotLabels?.[photo]?.[language] || (de ? 'Foto öffnen' : 'Open photo')} className="aspect-video rounded-xl overflow-hidden border border-white/10 hover:border-white/40 cursor-pointer">
-                  <Img src={photo} alt="" loading="lazy" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                </button>
+                <div key={photo}><IntelPhoto src={photo} label={entry.map.screenshotLabels?.[photo]} className="aspect-video w-full" onOpen={() => onPhoto(index)} /></div>
               ))}
             </div>
           )}

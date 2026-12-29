@@ -131,6 +131,7 @@ const Sources = ({ tr }: { tr: Translate }) => (
         <li><Out href="https://ready-or-not.fandom.com">Ready or Not Wiki (Fandom)</Out>: {tr('Angaben und Bild zu All Gods Burn, einzelne Bilder', 'details and picture for All Gods Burn, some pictures')}, <Out href="https://www.fandom.com/licensing">CC BY-SA</Out></li>
         <li><Out href="https://readyormaps.com">Ready or Maps</Out>: {tr('Grundrisse', 'floor plans')}</li>
         <li>Steam Community: {tr('einzelne Grundrisse', 'some floor plans')}</li>
+        <li><Out href="https://store.steampowered.com">Steam</Out>: {tr('Bilder der DLCs und von Warrants', 'pictures of the DLCs and of Warrants')}</li>
       </ul>
     </Part>
     <Part title="PUBG: Battlegrounds">

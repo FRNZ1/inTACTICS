@@ -12,15 +12,15 @@ export interface StairsExit {
   ids: string[];
 }
 
-/** Part of the floor plan around the exit. */
-function ExitPicture({ exit, isInverted }: { exit: StairsExit; isInverted: boolean }) {
-  const x = exit.points.reduce((sum, point) => sum + point.x, 0) / exit.points.length;
-  const y = exit.points.reduce((sum, point) => sum + point.y, 0) / exit.points.length;
+/** Part of the floor plan around one or more points. */
+export function PlanCrop({ image, points, isInverted, className = 'w-full h-36 rounded-md' }: Pick<StairsExit, 'image' | 'points'> & { isInverted: boolean; className?: string }) {
+  const x = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const y = points.reduce((sum, point) => sum + point.y, 0) / points.length;
   return (
-    <span className="relative block w-full h-36 overflow-hidden rounded-md bg-[#1b1d26]">
+    <span className={`relative block overflow-hidden bg-[#1b1d26] ${className}`}>
       <span className="absolute left-1/2 top-1/2 block w-[640px]" style={{ transform: `translate(-${x}%, -${y}%)` }}>
-        <Img src={exit.image} alt="" className="block w-full h-auto max-w-none" style={isInverted ? { filter: 'invert(1)' } : undefined} />
-        {exit.points.map((point) => (
+        <Img src={image} alt="" className="block w-full h-auto max-w-none" style={isInverted ? { filter: 'invert(1)' } : undefined} />
+        {points.map((point) => (
           <span key={`${point.x}-${point.y}`} className="absolute w-5 h-5 -ml-2.5 -mt-2.5 rounded-md border-[3px] border-yellow-300 shadow-[0_0_0_2px_#000]" style={{ left: `${point.x}%`, top: `${point.y}%` }} />
         ))}
       </span>
@@ -61,7 +61,7 @@ export function StairsWindow({ x, y, exits, isInverted, onTake, onClose }: {
         const content = (
           <>
             <span className="block mb-1.5 text-xs font-bold text-white">{isGerman ? 'Nach' : 'To'}: {exit.floorName}</span>
-            <ExitPicture exit={exit} isInverted={isInverted} />
+            <PlanCrop image={exit.image} points={exit.points} isInverted={isInverted} />
           </>
         );
         return onTake

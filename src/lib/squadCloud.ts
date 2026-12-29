@@ -8,6 +8,7 @@ import { appStorage } from './appStorage';
 import { showTacticalToast } from '../components/TacticalGlobalToast';
 import { compactPlan, isEmptyPlan, type Markers } from './plan';
 import type { InboxItem, Squad, UserRecord } from './squadDb';
+import { LOADOUT_ROLES, type LoadoutRole } from './mapLoadouts';
 
 /**
  * Squads that reach other devices. Everything lives in Firestore and is mirrored here in memory,
@@ -315,12 +316,35 @@ export function publishOperator(progress: any, loadout: any) {
   setDoc(operatorRef(callsign), { ...data, updatedAt: serverTimestamp() }).catch(error => console.error('Squad cloud:', error));
 }
 
+// --- Suggested equipment ---
+
+/** Kept next to the plans of the leader under a map id of its own, so the Firestore rules need no change. */
+const LOADOUT_PREFIX = 'loadout_';
+interface SuggestedLoadout { role: LoadoutRole; loadout: any; }
+
+export const ledCloudSquads = (): Squad[] => squads.filter(squad => squad.leaderUid === uid);
+
+export const sendCloudLoadouts = (squadId: string, mapId: string, byMember: Record<string, SuggestedLoadout>) => attempt(async () => {
+  const id = LOADOUT_PREFIX + mapId;
+  await setDoc(planRef(squadId, id, uid), { mapId: id, uid, callsign, markers: JSON.stringify({ byMember }), updatedAt: serverTimestamp() });
+  return ok('Ausrüstung an den Squad verteilt.', 'Equipment handed out to the squad.');
+});
+
+/** What the leaders of the own squads suggest for this map. */
+export const receivedLoadouts = (mapId: string): (SuggestedLoadout & { squadId: string; from: string })[] =>
+  squads.flatMap(squad => {
+    const plan = (plansBySquad.get(squad.id) || []).find(entry => entry.mapId === LOADOUT_PREFIX + mapId && entry.uid === squad.leaderUid);
+    const mine = (plan?.markers as any)?.byMember?.[callsign] as SuggestedLoadout | undefined;
+    return plan && mine?.loadout && mine.role in LOADOUT_ROLES ? [{ ...mine, squadId: squad.id, from: plan.callsign }] : [];
+  });
+
 // --- Reading ---
 
 const withRoutes = (squad: CloudSquad): CloudSquad => {
   const routes: Record<string, any> = {};
   const at = (mapId: string) => (routes[mapId] ??= { leaderMarkers: null, proposals: {}, revisions: [] });
   for (const plan of plansBySquad.get(squad.id) || []) {
+    if (plan.mapId.startsWith(LOADOUT_PREFIX)) continue;
     if (plan.uid === squad.leaderUid) at(plan.mapId).leaderMarkers = plan.markers;
     // Plans of people who left stay hidden.
     else if (squad.memberUids.includes(plan.uid)) at(plan.mapId).proposals[plan.callsign] = plan.markers;
