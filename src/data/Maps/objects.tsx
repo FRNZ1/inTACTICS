@@ -7,13 +7,14 @@ import {
     Flame, LogIn, Eye, HeartPulse, Wind, ShieldAlert,
     Bomb, Lock, Unlock, HelpCircle, AlertTriangle, Radio, Activity, Compass, Footprints,
     Sparkles, List, EyeOff, Maximize2, Minimize2, Layers, User,
-    Share2, Save, Copy
+    Share2, Save, Copy, ArrowUp, ArrowDown, ArrowUpDown, KeyRound, Monitor, Phone, DoorOpen, Cctv, Lightbulb, Volume2
 } from 'lucide-react';
 import { type Squad, getUserSquads, saveSquadRoute, getSquadRoutes, squadIdentity, proposeRevision, answerRevision, deleteSquadRoute } from '../../lib/squadDb';
 import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
 import { useMapView } from '../../lib/useMapView';
 import { arrangePlans, forgetPosition, getPlanKey, getPlanView, getShownPosition, joinBluePlans, moveOldDrawings, placeOnPlan, type PlanView } from '../../lib/planLayout';
+import { getPlaces, PLACE_NAMES, type PlaceKind } from '../../lib/markerPositions';
 import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
 import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
@@ -39,6 +40,11 @@ export const CUSTOM_TAC_ICONS = [
     { value: 'compass', label: '🧭 Compass / Route' },
     { value: 'footprints', label: '👣 Footsteps / Trail' }
 ];
+
+const PLACE_ICONS: Record<PlaceKind, typeof ArrowUp> = {
+    up: ArrowUp, down: ArrowDown, upDown: ArrowUpDown, keyCard: KeyRound, password: Lock, pc: Monitor, phone: Phone,
+    entrance: DoorOpen, camera: Cctv, light: Lightbulb, hidden: Eye, door: DoorOpen, charge: Bomb, speaker: Volume2
+};
 
 export const DEFAULT_PLANS = ['Plan A', 'Plan B', 'Plan Blue1', 'Plan Blue2'];
 
@@ -1830,7 +1836,9 @@ export const TacticalBlueprint = ({
     const planNotes = [
         planView.note === 'noOriginal' && (language === 'de' ? 'Für diese Mission gibt es keinen Originalplan. Du siehst den Plan von readyormaps.' : 'The game has no plan for this mission. This is the plan from readyormaps.'),
         planView.note === 'missing' && (language === 'de' ? 'Für diese Etage gibt es keinen eigenen Originalplan.' : 'The game has no separate plan for this floor.'),
-        !planView.hasPositions && floorItems.some((item) => item.offPlan) && (language === 'de' ? 'Objekte siehst du auf Plan Blue1.' : 'Objects are shown on Plan Blue1.'),
+        !planView.hasPositions && floorItems.some((item) => item.offPlan) && (floorItems.some((item) => !item.offPlan)
+            ? (language === 'de' ? 'Die Marker sitzen hier ungefähr. Weitere siehst du auf Plan Blue1.' : 'Markers are approximate here. Plan Blue1 shows more of them.')
+            : (language === 'de' ? 'Objekte siehst du auf Plan Blue1.' : 'Objects are shown on Plan Blue1.')),
     ].filter(Boolean);
 
     const renderMapArea = (interactive: boolean) => (
@@ -2108,6 +2116,26 @@ export const TacticalBlueprint = ({
                             )))}
                             {TEAMS.map(team => <g key={team}>{renderTeamLines(team, floorData[team].present, undefined, 'personal')}</g>)}
                         </svg>
+
+                        {/* Stairs and further places. Small, so that they do not cover the plan. */}
+                        {showFloorObjects && planView.hasPositions && getPlaces(map?.id, activeFloor).map((place) => {
+                            const { x, y } = planView.isSeparate ? planView.fromShared(place.x, place.y) : planView.toPlan(place.x, place.y);
+                            if (x < 0 || x > 100 || y < 0 || y > 100) return null;
+                            const PlaceIcon = PLACE_ICONS[place.kind];
+                            const isStairs = place.kind === 'up' || place.kind === 'down' || place.kind === 'upDown';
+                            const label = PLACE_NAMES[place.kind][language === 'de' ? 'de' : 'en'];
+                            return (
+                                <div
+                                    key={`place-${place.kind}-${place.x}-${place.y}`}
+                                    data-place={place.kind}
+                                    title={label}
+                                    className={`absolute z-40 flex items-center justify-center w-4 h-4 rounded border shadow-md ${interactive && activeTool !== 'pan' ? 'pointer-events-none' : 'pointer-events-auto'} ${isStairs ? 'bg-sky-700 border-sky-200/80' : 'bg-amber-600 border-amber-100/80'} text-white`}
+                                    style={{ left: `${x}%`, top: `${y}%`, transform: 'translate(-50%, -50%) scale(var(--marker-scale, 1))' }}
+                                >
+                                    <PlaceIcon size={11} strokeWidth={2.5} aria-label={label} />
+                                </div>
+                            );
+                        })}
 
                         {/* Unified Floor Objects (Entry Points & Objectives & POIs) */}
                         {(interactive || showFloorObjects || isSuperadmin) && floorItems.filter((item) => !item.offPlan).map((item, itemIdx) => {

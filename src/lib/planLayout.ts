@@ -1,4 +1,5 @@
 import { presentOf, TEAMS, type Markers } from './plan';
+import { correctMarkers } from './markerPositions';
 import { RON_PLANS } from '../data/Maps/ron_plans.js';
 
 type Fit = [number, number, number, number];
@@ -24,7 +25,8 @@ const pick = (current: string | undefined, next: string | undefined) =>
   current && !FROM_THE_SOURCES.test(current) ? current : next;
 
 /** Puts the plans of a Ready or Not map in order. Also used for maps that were saved before the plans moved. */
-export function arrangePlans<T extends Record<string, any>>(map: T): T {
+export function arrangePlans<T extends Record<string, any>>(saved: T): T {
+  const map = correctMarkers(saved);
   const plans = map?.id && plansOf(map.id);
   if (!plans || !Array.isArray(map.blueprints)) return map;
   if (map.blueprints.every((floor: any) => floor?.planSet === PLAN_SET || !plans[floor?.name])) return map;
@@ -101,6 +103,7 @@ export function getShownPosition(item: any, view: PlanView): Point | null {
     const own = item?.planPos?.[view.positionKey] || (old && view.oldBlue2ToShared(old.x, old.y));
     if (own) return inside(view.fromShared(own.x, own.y));
   }
+  if (item?.x === undefined || item?.y === undefined || !Number.isFinite(Number(item.x))) return null;
   return view.hasPositions ? inside(view.toPlan(Number(item?.x), Number(item?.y))) : null;
 }
 

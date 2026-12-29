@@ -1006,8 +1006,8 @@ export default function App() {
         name: objText,
         desc: `Mission Objective: ${objText}`,
         floor: 0,
-        x: 35 + ((oIdx * 20) % 50),
-        y: 30 + ((oIdx * 18) % 50),
+        // No known place, so it is listed but not drawn on the plan.
+        placed: false,
         icon: oIdx === 0 ? 'target' : 'search',
         color: oIdx === 0 ? 'bg-red-650' : 'bg-purple-600'
       }));
