@@ -243,7 +243,7 @@ export const TacticalBlueprint = ({
     const [showAdminConsole, setShowAdminConsole] = useState(false);
     const [activePlan, setActivePlan] = useState('Plan A');
     const [blueprintInvert, setBlueprintInvert] = useState<boolean | null>(null);
-    const [activeTeam, setActiveTeam] = useState<Team>('blue');
+    const [activeTeam, setActiveTeam] = useState<Team>('gold');
     const [arePlansHidden, setArePlansHidden] = useState(false);
     const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
     const [activeTool, setActiveTool] = useState('pan'); // 'pan' | 'move' | 'breach' | 'hold' | 'suspect'
@@ -763,8 +763,8 @@ export const TacticalBlueprint = ({
             appStorage.setItem(`INTACTICS_MAP_DATA_${map.id}`, str);
 
             // Also persist active floor, plan, team, and selected entry point
-            saveUserPreferences({ activeFloor, activePlan, activeTeam, selectedEntryPointId });
-            const prefs = { activeFloor, activePlan, activeTeam, selectedEntryPointId };
+            saveUserPreferences({ activeFloor, activePlan, selectedEntryPointId });
+            const prefs = { activeFloor, activePlan, selectedEntryPointId };
             appStorage.setItem(`MAP_PREFS_GUEST_${map.id}`, JSON.stringify(prefs));
             if (currentUsername) {
                 appStorage.setItem(`MAP_PREFS_USER_${currentUsername}_${map.id}`, JSON.stringify(prefs));
@@ -816,6 +816,8 @@ export const TacticalBlueprint = ({
         }
         const key = getUserSavedStateKey();
         if (!key) return;
+        // Every map starts with the entire team.
+        setActiveTeam('gold');
         const saved = appStorage.getItem(key);
         if (saved) {
             try {
@@ -836,11 +838,6 @@ export const TacticalBlueprint = ({
                 } else {
                     setActivePlan('Plan A');
                 }
-                if (isTeam(prefs.activeTeam)) {
-                    setActiveTeam(prefs.activeTeam);
-                } else {
-                    setActiveTeam('blue');
-                }
             } catch (e) {
                 console.error(e);
             }
@@ -849,7 +846,6 @@ export const TacticalBlueprint = ({
             setSelectedEntryPointId(entryPoints[0]?.id || null);
             setActiveFloor(startFloor);
             setActivePlan('Plan A');
-            setActiveTeam('blue');
         }
     }, [map?.id, currentUsername, entryPoints.length]);
 
@@ -1195,7 +1191,6 @@ export const TacticalBlueprint = ({
 
     const chooseTeam = (team: Team) => {
         setActiveTeam(team);
-        saveUserPreferences({ activeTeam: team });
     };
 
     // --- KEYBOARD SHORTCUTS OF THE PLANNER ---

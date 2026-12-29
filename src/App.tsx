@@ -9,7 +9,7 @@ import {
   Search, ZoomIn, ChevronRight, HardHat, User, ShieldCheck, LogOut, Save, ChevronDown, Radio, Edit,
   Trash2, Plus, Settings, Upload, Truck, ArrowRightLeft, ChevronUp,
   Check, CheckCircle2, Layers, Image as ImageIcon, Sparkles, Palette, Menu,
-  MapPin, Compass, Shirt, Tag, ExternalLink, Images, HardDriveDownload
+  MapPin, Compass, Shirt, Tag, ExternalLink, Images, HardDriveDownload, Lock 
 } from 'lucide-react';
 
 import { doc, setDoc, onSnapshot, collection } from 'firebase/firestore';
@@ -46,7 +46,7 @@ import {
 // --- DATA & CONSTANTS ---
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
 import { arrangePlans } from "./lib/planLayout";
-import { addSteamPhotos } from "./lib/steamPhotos";
+import { addSteamPhotos, isAfterMission } from "./lib/steamPhotos";
 import { AmbientGlow } from "./components/AmbientGlow";
 import { MapPageTop } from "./components/MapPageTop";
 import { IntelPhoto } from "./components/IntelPhoto";
@@ -248,7 +248,7 @@ const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({ searchQuery, setSearc
 // Helper function to return beautiful high-resolution vertical/horizontal screenshots for each map
 const getMapScreenshots = (map: any) => {
   const floors = (map.blueprints || []).map((bp: any) => bp.url);
-  const shots = [map.image, ...(map.screenshots || []).filter((url: string) => !isSpoiler(url)), ...(map.game === 'pubg' ? floors : [])].filter(Boolean);
+  const shots = [map.image, ...(map.screenshots || []).filter((url: string) => !isSpoiler(url) && !isAfterMission(url)), ...(map.game === 'pubg' ? floors : [])].filter(Boolean);
   const unique = Array.from(new Set(shots)) as string[];
   // Overview cards show a few photos only, the dossier has all of them (the wiki limits mass requests).
   return map.game === 'ron' ? unique.slice(0, 4) : unique;
@@ -1821,6 +1821,18 @@ export default function App() {
 
   // Progression States
   const [mapProgress, setMapProgress] = useState<any>({});
+  /** Photos of a map that may be shown now. Some wait until the outcome is saved. */
+  const getPhotos = (map: any): string[] => (map.screenshots || []).filter((url: string) => mapProgress[map.id] || !isAfterMission(url));
+  const renderWaitingPhotos = (map: any) => {
+    const count = (map.screenshots || []).length - getPhotos(map).length;
+    if (!count) return null;
+    return (
+      <p className="mt-2 flex items-center gap-2 text-xs font-medium not-italic normal-case tracking-normal text-white/60">
+        <Lock size={13} className="shrink-0" />
+        {language === 'de' ? `${count === 1 ? '1 weiteres Foto' : `${count} weitere Fotos`} nach gespeichertem Ergebnis` : `${count} more ${count === 1 ? 'photo' : 'photos'} once the outcome is saved`}
+      </p>
+    );
+  };
   const [tempDiff, setTempDiff] = useState<string>('Moderate');
   const [tempRank, setTempRank] = useState<string>('A');
   const [lastViewedMap, setLastViewedMap] = useState<any>(null);
@@ -3206,11 +3218,11 @@ export default function App() {
     if (openArticle) {
       return (
         <IntelArticle
-          entry={openArticle}
+          entry={{ ...openArticle, map: { ...openArticle.map, screenshots: getPhotos(openArticle.map) } }}
           language={language}
           onBack={handleBackFromArticle}
           onOpenMap={() => handleOpenMissionFromArticle(openArticle.mapId)}
-          onPhoto={index => setLightbox({ isOpen: true, images: openArticle.map.screenshots, labels: openArticle.map.screenshotLabels, currentIndex: index })}
+          onPhoto={index => setLightbox({ isOpen: true, images: getPhotos(openArticle.map), labels: openArticle.map.screenshotLabels, currentIndex: index })}
         />
       );
     }
@@ -3683,9 +3695,10 @@ export default function App() {
                   <span>Intel Footage</span>
                   {isSuperadmin && <EditPill label={language === 'de' ? 'Fotos bearbeiten' : 'Edit photos'} icon={<Images size={13} />} onClick={() => openMapEditor(selectedMap, 'photos')} />}
                 </h3>
+                {renderWaitingPhotos(selectedMap)}
                 <div className="grid grid-cols-2 gap-3">
-                  {selectedMap.screenshots?.map((img, i) => (
-                    <div key={img}><IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} className="aspect-video w-full" onOpen={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} /></div>
+                  {getPhotos(selectedMap).map((img, i) => (
+                    <div key={img}><IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} className="aspect-video w-full" onOpen={() => setLightbox({ isOpen: true, images: getPhotos(selectedMap), labels: selectedMap.screenshotLabels, currentIndex: i })} /></div>
                   ))}
                 </div>
               </div>
@@ -3823,14 +3836,17 @@ export default function App() {
               </GlassCard>
               }
               heading={(selectedMap.screenshots?.length > 0 || isSuperadmin) && (
+                <>
                    <h3 className="text-xl font-black uppercase italic tracking-tighter border-l-4 border-red-600 pl-4 flex justify-between items-center">
                      <span>Intel Footage</span>
                      {isSuperadmin && <EditPill label={language === 'de' ? 'Fotos bearbeiten' : 'Edit photos'} icon={<Images size={13} />} onClick={() => openMapEditor(selectedMap, 'photos')} />}
                    </h3>
+                   {renderWaitingPhotos(selectedMap)}
+                </>
               )}
-              photos={selectedMap.screenshots || []}
+              photos={getPhotos(selectedMap)}
               renderPhoto={(img, i, size, more) => (
-                <IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} more={more} className={size} onOpen={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} />
+                <IntelPhoto src={img} label={selectedMap.screenshotLabels?.[img]} more={more} className={size} onOpen={() => setLightbox({ isOpen: true, images: getPhotos(selectedMap), labels: selectedMap.screenshotLabels, currentIndex: i })} />
               )}
             >
               <div className="relative h-[420px] md:h-[540px] lg:h-[620px] rounded-[2rem] md:rounded-[3rem] overflow-hidden border border-white/20 shadow-2xl bg-zinc-950">

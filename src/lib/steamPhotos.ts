@@ -128,6 +128,10 @@ const PHOTOS: Record<string, { url: string; de: string; en: string }[]> = {
   ]
 };
 
+const URLS = new Set(Object.values(PHOTOS).flat().map(photo => photo.url));
+/** They show the inside of the mission, so they appear only after its outcome was saved. */
+export const isAfterMission = (url: string) => URLS.has(url);
+
 export const WARRANTS_PHOTOS = [
   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5669760/ee7c097ac43259809cf06d07db27b6628d42022d/ss_ee7c097ac43259809cf06d07db27b6628d42022d.1920x1080.jpg",
   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5669760/4a48950b35252af1f382cf19af152cd55af91703/ss_4a48950b35252af1f382cf19af152cd55af91703.1920x1080.jpg",
