@@ -52,7 +52,7 @@ const Transcript = ({ text, isWide, accent }: { text: string; isWide: boolean; a
         {speaker && (
           <div className={`text-[11px] font-bold uppercase tracking-wider leading-5 mb-1.5 break-words ${isWide ? 'md:mb-0 md:pt-1' : ''} ${accent}`}>{speaker}</div>
         )}
-        <div className="space-y-4 max-w-[75ch]">
+        <div className={`space-y-4 ${isWide ? 'max-w-[95ch]' : 'max-w-[75ch]'}`}>
           {paragraphs.map((paragraph, j) => <p key={j}>{formatTranscriptText(paragraph)}</p>)}
         </div>
       </div>
@@ -73,6 +73,7 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
   const de = language === 'de';
   // One switch for all calls and radio messages of the mission.
   const [areCallsOpen, setAreCallsOpen] = useState(false);
+  const [isBriefingOpen, setIsBriefingOpen] = useState(true);
   
   // Editing State
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
@@ -168,7 +169,7 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
     const idx = log.originalIndex;
     const isEditing = editingIdx === idx;
     const isBriefing = log.type === 'briefing' || log.type === 'dispatch' || log.title.toLowerCase().includes('brief');
-    const isAlwaysOpenTranscript = isBriefing; // Always display transcripts of Briefings directly as requested.
+    const isOpen = isBriefing ? isBriefingOpen : areCallsOpen;
     const text: string = (de && log.transcript_de) || log.transcript || '';
     const fullTranscriptLink = log.summary && transcriptSource && (
       <a href={transcriptSource} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-[11px] text-white/60 hover:text-white underline underline-offset-4">
@@ -347,42 +348,31 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
           </audio>
         </div>
 
-        {/* Transcript Display */}
-        {isAlwaysOpenTranscript ? (
-          // Overlooked/Clean format for Mission Brief (always shown directly)
-          <div className="space-y-2 mt-4 pt-4 border-t border-white/5">
-            <div className="flex items-center justify-between">
-              <span className="text-[9px] font-mono uppercase text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 font-bold tracking-wider">
-                📝 {log.summary ? (de ? 'Inhalt der Einsatzbesprechung' : 'Briefing content') : (de ? 'Transkript der Einsatzbesprechung' : 'Mission Briefing Transcript')}
-              </span>
-            </div>
-            <div className="p-5 md:p-8 bg-black/40 border border-[#222] rounded-xl shadow-inner relative overflow-hidden">
-              <div className="hidden md:block absolute right-3 top-3 text-[9px] font-mono text-white/10 font-bold uppercase tracking-widest pointer-events-none select-none">SWAT BRIEF</div>
-              <Transcript text={text} isWide accent="text-blue-400" />
-            </div>
-            {fullTranscriptLink}
-          </div>
-        ) : (
-          // 911 calls and radio collapsible by default, nothing to open without text
-          text && <div className="space-y-2">
-            <button 
-              onClick={() => setAreCallsOpen(!areCallsOpen)}
-              aria-expanded={areCallsOpen}
-              className="text-[9px] uppercase font-black tracking-widest text-orange-400 hover:text-orange-300 flex items-center gap-1.5 transition-colors bg-orange-500/10 px-2.5 py-1 rounded border border-orange-500/20"
+        {/* Transcript: open from the start for the briefing, calls and radio open together */}
+        {text && (
+          <div>
+            <button
+              onClick={() => (isBriefing ? setIsBriefingOpen(!isBriefingOpen) : setAreCallsOpen(!areCallsOpen))}
+              aria-expanded={isOpen}
+              className={`text-[9px] uppercase font-black tracking-widest flex items-center gap-1.5 transition-colors px-2.5 py-1 rounded border ${
+                isBriefing
+                  ? 'text-blue-400 hover:text-blue-300 bg-blue-500/10 border-blue-500/20'
+                  : 'text-orange-400 hover:text-orange-300 bg-orange-500/10 border-orange-500/20'
+              }`}
             >
-              <FileText size={11} /> {areCallsOpen ? (de ? 'Inhalt ausblenden' : 'Hide content') : (de ? 'Inhalt anzeigen' : 'Show content')}
+              <FileText size={11} /> {isOpen ? (de ? 'Inhalt ausblenden' : 'Hide content') : (de ? 'Inhalt anzeigen' : 'Show content')}
             </button>
 
-            <AnimatePresence>
-              {areCallsOpen && (
-                <motion.div 
-                  initial={{ height: 0, opacity: 0 }} 
-                  animate={{ height: 'auto', opacity: 1 }} 
-                  exit={{ height: 0, opacity: 0 }} 
-                  className="overflow-hidden animate-none"
+            <AnimatePresence initial={false}>
+              {isOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  className="overflow-hidden"
                 >
-                  <div className="p-5 bg-black/40 border border-[#222] rounded-xl mt-2">
-                    <Transcript text={text} isWide={false} accent="text-orange-400" />
+                  <div className={`mt-3 bg-black/40 border border-[#222] rounded-xl ${isBriefing ? 'p-5 md:p-8' : 'p-5'}`}>
+                    <Transcript text={text} isWide={isBriefing} accent={isBriefing ? 'text-blue-400' : 'text-orange-400'} />
                   </div>
                   {fullTranscriptLink && <div className="mt-3">{fullTranscriptLink}</div>}
                 </motion.div>
@@ -433,7 +423,7 @@ export const AudioLogViewer = ({ logs = [], isSuperadmin = false, onUpdateLogs, 
               {de ? 'Notrufe & Funksprüche' : 'Radio Communications & 911 Calls'}
             </h4>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className={`grid grid-cols-1 ${commsLogs.length > 1 ? 'md:grid-cols-2' : ''} gap-4`}>
             {commsLogs.map(renderLogItem)}
           </div>
         </div>

@@ -47,6 +47,7 @@ import {
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
 import { arrangePlans } from "./lib/planLayout";
 import { AmbientGlow } from "./components/AmbientGlow";
+import { MapPageTop } from "./components/MapPageTop";
 import { useCardTilt } from "./lib/useCardTilt";
 import { MissionCaseFile } from "./components/MissionCaseFile";
 import { MapEditorDrawer, type MapEditorTab } from "./components/MapEditorDrawer";
@@ -3927,8 +3928,57 @@ export default function App() {
           </div>
 
           {/* DESKTOP SIDEBAR GRID LAYOUT */}
-          <div className="hidden lg:grid grid-cols-3 gap-6 md:gap-10">
-            <div className="lg:col-span-2 space-y-6 md:space-y-8">
+          <div className="hidden lg:block space-y-8">
+            <MapPageTop
+              sidebarTop={
+              <GlassCard className="p-6 md:p-8 border-blue-500/20 bg-blue-600/5 border border-transparent">
+                <div className="flex items-center gap-3 mb-6">
+                  <Activity className="text-blue-400" size={20} />
+                  <h3 className="text-xl font-black italic uppercase text-white">{language === 'de' ? 'Einsatz auswerten' : 'Log Mission Outcome'}</h3>
+                </div>
+
+                <div className="grid grid-cols-1 gap-6">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-white/40 mb-3 tracking-widest">{language === 'de' ? 'Schwierigkeit' : 'Difficulty'}</label>
+                    <div className="flex gap-2">
+                      {DIFFICULTIES.map(diff => (
+                        <button key={diff} onClick={() => setTempDiff(diff)} className={`flex-1 py-3 rounded-lg text-xs font-black uppercase border transition-colors ${tempDiff === diff ? 'bg-white text-black border-white' : 'bg-black/40 border-white/10 hover:bg-white/10 text-white/60'}`}>{diff}</button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-black uppercase text-white/40 mb-3 tracking-widest">{language === 'de' ? 'Erreichter Rang' : 'Achieved Rank'}</label>
+                    <div className="flex gap-2 flex-wrap">
+                      {RANKS.map(rank => (
+                        <button key={rank} onClick={() => setTempRank(rank)} className={`flex-1 min-w-[30px] py-1 rounded-lg text-xs font-black uppercase border transition-colors ${tempRank === rank ? 'bg-blue-600 text-white border-blue-400' : 'bg-black/40 border-white/10 hover:bg-white/10 text-white/60'}`}>{rank}</button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <button onClick={saveMapProgress} className="mt-6 w-full py-4 bg-white hover:bg-blue-600 hover:text-white text-black rounded-xl font-black uppercase text-xs transition-all flex justify-center items-center gap-2">
+                  <Save size={16} /> {language === 'de' ? 'Ergebnis speichern' : 'Save Outcome'}
+                </button>
+              </GlassCard>
+              }
+              heading={(selectedMap.screenshots?.length > 0 || isSuperadmin) && (
+                   <h3 className="text-xl font-black uppercase italic tracking-tighter border-l-4 border-red-600 pl-4 flex justify-between items-center">
+                     <span>Intel Footage</span>
+                     {isSuperadmin && <EditPill label={language === 'de' ? 'Fotos bearbeiten' : 'Edit photos'} icon={<Images size={13} />} onClick={() => openMapEditor(selectedMap, 'photos')} />}
+                   </h3>
+              )}
+              photos={selectedMap.screenshots || []}
+              renderPhoto={(img, i, size) => (
+                <GlassCard onClick={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className={`${size} relative overflow-hidden group cursor-pointer border border-transparent`}>
+                         <Img src={img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="Intel" loading="lazy" referrerPolicy="no-referrer" />
+                         {selectedMap.screenshotLabels?.[img] && (
+                           <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
+                         )}
+                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center pointer-events-none transition-colors">
+                            <ZoomIn className="text-white opacity-0 group-hover:opacity-100 transition-opacity" size={24} />
+                         </div>
+                       </GlassCard>
+              )}
+            >
               <div className="relative h-[420px] md:h-[540px] lg:h-[620px] rounded-[2rem] md:rounded-[3rem] overflow-hidden border border-white/20 shadow-2xl bg-zinc-950">
                 <Img src={selectedMap.image} className="w-full h-full object-cover filter contrast-[1.05]" style={{ objectPosition: selectedMap.imagePosition || 'center' }} alt={selectedMap.name} />
                 {isSuperadmin && (
@@ -3950,6 +4000,7 @@ export default function App() {
               </div>
 
               <MissionCaseFile caseFile={selectedMap.caseFile} language={language} />
+            </MapPageTop>
 
               {/* Tactical Blueprint Layout (Integrated Component) */}
               <TacticalBlueprint 
@@ -3999,64 +4050,8 @@ export default function App() {
                 onUpdatePoi={(newPoi) => handleUpdateMap({ ...selectedMap, poi: newPoi })}
               />
 
-            </div>
-
-            <div>
-              <div className="space-y-8 lg:sticky lg:top-24">
-              <GlassCard className="p-6 md:p-8 border-blue-500/20 bg-blue-600/5 border border-transparent">
-                <div className="flex items-center gap-3 mb-6">
-                  <Activity className="text-blue-400" size={20} />
-                  <h3 className="text-xl font-black italic uppercase text-white">{language === 'de' ? 'Einsatz auswerten' : 'Log Mission Outcome'}</h3>
-                </div>
-
-                <div className="grid grid-cols-1 gap-6">
-                  <div>
-                    <label className="block text-[10px] font-black uppercase text-white/40 mb-3 tracking-widest">{language === 'de' ? 'Schwierigkeit' : 'Difficulty'}</label>
-                    <div className="flex gap-2">
-                      {DIFFICULTIES.map(diff => (
-                        <button key={diff} onClick={() => setTempDiff(diff)} className={`flex-1 py-3 rounded-lg text-xs font-black uppercase border transition-colors ${tempDiff === diff ? 'bg-white text-black border-white' : 'bg-black/40 border-white/10 hover:bg-white/10 text-white/60'}`}>{diff}</button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-black uppercase text-white/40 mb-3 tracking-widest">{language === 'de' ? 'Erreichter Rang' : 'Achieved Rank'}</label>
-                    <div className="flex gap-2 flex-wrap">
-                      {RANKS.map(rank => (
-                        <button key={rank} onClick={() => setTempRank(rank)} className={`flex-1 min-w-[30px] py-1 rounded-lg text-xs font-black uppercase border transition-colors ${tempRank === rank ? 'bg-blue-600 text-white border-blue-400' : 'bg-black/40 border-white/10 hover:bg-white/10 text-white/60'}`}>{rank}</button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-                <button onClick={saveMapProgress} className="mt-6 w-full py-4 bg-white hover:bg-blue-600 hover:text-white text-black rounded-xl font-black uppercase text-xs transition-all flex justify-center items-center gap-2">
-                  <Save size={16} /> {language === 'de' ? 'Ergebnis speichern' : 'Save Outcome'}
-                </button>
-              </GlassCard>
-               {(selectedMap.screenshots?.length > 0 || isSuperadmin) && (
-                 <div className="space-y-4">
-                   <h3 className="text-xl font-black uppercase italic tracking-tighter border-l-4 border-red-600 pl-4 flex justify-between items-center">
-                     <span>Intel Footage</span>
-                     {isSuperadmin && <EditPill label={language === 'de' ? 'Fotos bearbeiten' : 'Edit photos'} icon={<Images size={13} />} onClick={() => openMapEditor(selectedMap, 'photos')} />}
-                   </h3>
-                   <div className="grid grid-cols-1 gap-4">
-                     {selectedMap.screenshots?.map((img, i) => (
-                       <GlassCard key={i} onClick={() => setLightbox({ isOpen: true, images: selectedMap.screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className="aspect-video relative overflow-hidden group cursor-pointer border border-transparent">
-                         <Img src={img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="Intel" loading="lazy" referrerPolicy="no-referrer" />
-                         {selectedMap.screenshotLabels?.[img] && (
-                           <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
-                         )}
-                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center pointer-events-none transition-colors">
-                            <ZoomIn className="text-white opacity-0 group-hover:opacity-100 transition-opacity" size={24} />
-                         </div>
-                       </GlassCard>
-                     ))}
-                   </div>
-                 </div>
-               )}
-              </div>
-            </div>
-
             {/* Custom Loadout settings for this specific map */}
-            <div className="lg:col-span-3">
+            <div>
               <UnifiedLoadoutEditor
                 loadout={curMapLoadout}
                 onChange={(field, val) => handleMapLoadoutChange(selectedMap.id, field, val, curMapLoadout)}
@@ -5555,8 +5550,27 @@ export default function App() {
           </div>
 
           {/* DESKTOP SIDEBAR GRID LAYOUT */}
-          <div className="hidden lg:grid grid-cols-3 gap-6 md:gap-10">
-            <div className="lg:col-span-2 space-y-6 md:space-y-8">
+          <div className="hidden lg:block space-y-8">
+            <MapPageTop
+              heading={(screenshots.length > 0 || isSuperadmin) && (
+                  <h3 className="text-xl font-black uppercase italic tracking-tighter border-l-4 border-yellow-500 pl-4 flex justify-between items-center">
+                    <span>Intel Footage</span>
+                    {isSuperadmin && <EditPill label={language === 'de' ? 'Fotos bearbeiten' : 'Edit photos'} icon={<Images size={13} />} onClick={() => openMapEditor(selectedMap, 'photos')} />}
+                  </h3>
+              )}
+              photos={screenshots}
+              renderPhoto={(img, i, size) => (
+                <GlassCard onClick={() => setLightbox({ isOpen: true, images: screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className={`${size} relative overflow-hidden group cursor-pointer border border-transparent`}>
+                        <Img src={img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="Intel" referrerPolicy="no-referrer" />
+                        {selectedMap.screenshotLabels?.[img] && (
+                        <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
+                      )}
+                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center pointer-events-none transition-colors">
+                          <ZoomIn className="text-white opacity-0 group-hover:opacity-100 transition-opacity" size={24} />
+                        </div>
+                      </GlassCard>
+              )}
+            >
               <div className="relative h-[420px] md:h-[540px] lg:h-[620px] rounded-[2rem] md:rounded-[3rem] overflow-hidden border border-white/20 shadow-2xl bg-zinc-950">
                 <Img src={selectedMap.image} className="w-full h-full object-cover filter contrast-[1.05]" style={{ objectPosition: selectedMap.imagePosition || 'center' }} alt={selectedMap.name} referrerPolicy="no-referrer" />
                 {isSuperadmin && (
@@ -5582,6 +5596,7 @@ export default function App() {
                   <p className="text-gray-200 text-sm md:text-[15px] leading-relaxed">{getLocalizedPubgMapField(selectedMap, 'secrets', language)}</p>
                 </GlassCard>
               </div>
+            </MapPageTop>
 
               {/* Tactical Blueprint Layout (Integrated Component) */}
               <div className="space-y-4">
@@ -5613,32 +5628,6 @@ export default function App() {
                   onVehicleClick={(mapName) => { setPubgVehicleFilterMap(mapName); setPubgSubTab('vehicles'); }}
                 />
               </div>
-            </div>
-
-            <div className="space-y-6">
-              {/* Intel Footage Image Box on Sidebar */}
-              {(screenshots.length > 0 || isSuperadmin) && (
-                <div className="space-y-4">
-                  <h3 className="text-xl font-black uppercase italic tracking-tighter border-l-4 border-yellow-500 pl-4 flex justify-between items-center">
-                    <span>Intel Footage</span>
-                    {isSuperadmin && <EditPill label={language === 'de' ? 'Fotos bearbeiten' : 'Edit photos'} icon={<Images size={13} />} onClick={() => openMapEditor(selectedMap, 'photos')} />}
-                  </h3>
-                  <div className={`grid gap-4 ${screenshots.length > 6 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                    {screenshots.map((img, i) => (
-                      <GlassCard key={i} onClick={() => setLightbox({ isOpen: true, images: screenshots, labels: selectedMap.screenshotLabels, currentIndex: i })} className="aspect-video relative overflow-hidden group cursor-pointer border border-transparent">
-                        <Img src={img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt="Intel" referrerPolicy="no-referrer" />
-                        {selectedMap.screenshotLabels?.[img] && (
-                        <span className="absolute bottom-0 inset-x-0 px-3 pt-6 pb-2 bg-gradient-to-t from-black/90 to-transparent text-[10px] font-bold text-white pointer-events-none">{selectedMap.screenshotLabels[img][language === 'de' ? 'de' : 'en']}</span>
-                      )}
-                        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 flex items-center justify-center pointer-events-none transition-colors">
-                          <ZoomIn className="text-white opacity-0 group-hover:opacity-100 transition-opacity" size={24} />
-                        </div>
-                      </GlassCard>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
           </div>
         </motion.div>
       );
