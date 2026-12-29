@@ -1,9 +1,19 @@
+import type { PlanView } from './planLayout';
 import { RON_MARKER_POSITIONS, RON_PLACES } from '../data/Maps/ron_markers.js';
 
 type Entry = [number, number, number, number, Record<string, { x: number; y: number }>?];
 
 export type PlaceKind = 'up' | 'down' | 'upDown' | 'keyCard' | 'password' | 'pc' | 'phone' | 'entrance' | 'camera' | 'light' | 'hidden' | 'door' | 'charge' | 'speaker';
-export interface Place { floor: number; x: number; y: number; kind: PlaceKind }
+export interface Place {
+  floor: number;
+  x: number;
+  y: number;
+  kind: PlaceKind;
+  /** Only stairs have an id and exits: the ids of the stairs where one comes out. */
+  id?: string;
+  exits?: string[];
+  planPos?: Record<string, { x: number; y: number }>;
+}
 
 export const PLACE_NAMES: Record<PlaceKind, { de: string; en: string }> = {
   up: { de: 'Treppe nach oben', en: 'Stairs up' },
@@ -59,7 +69,15 @@ export function correctMarkers<T extends Record<string, any>>(map: T): T {
   return (changed as T) || map;
 }
 
-export const getPlaces = (mapId: string | undefined, floor: number): Place[] =>
-  (((RON_PLACES as unknown as Record<string, [number, number, number, PlaceKind][]>)[mapId || '']) || [])
-    .filter((place) => place[0] === floor)
-    .map(([, x, y, kind]) => ({ floor, x, y, kind }));
+type PlaceRow = [number, number, number, PlaceKind, string?, string[]?, Place['planPos']?];
+
+export const getPlaces = (mapId: string | undefined): Place[] =>
+  ((RON_PLACES as unknown as Record<string, PlaceRow[]>)[mapId || ''] || [])
+    .map(([floor, x, y, kind, id, exits, planPos]) => ({ floor, x, y, kind, id, exits, planPos }));
+
+/** Where a place lies on the plan shown, or null if it is not on it. */
+export function getPlacePosition(place: Place, view: PlanView): { x: number; y: number } | null {
+  const own = place.planPos?.[view.positionKey];
+  const shown = !view.hasPositions ? own : view.isSeparate ? view.fromShared(place.x, place.y) : view.toPlan(place.x, place.y);
+  return shown && shown.x >= 0 && shown.x <= 100 && shown.y >= 0 && shown.y <= 100 ? shown : null;
+}

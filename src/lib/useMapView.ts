@@ -35,6 +35,8 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
     const goal: View = { ...now };
     let frame = 0;
     let lastTime = 0;
+    /** Point to look at. The size of a new floor plan is only known once its picture has loaded. */
+    let focus: (View & { until: number }) | null = null;
 
     const getFrame = () => (isFullscreenRef.current ? fullRef.current : previewRef.current);
     const getCanvas = (box: HTMLElement) => box.querySelector<HTMLElement>('[data-blueprint-canvas]');
@@ -85,6 +87,16 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
       goal.y = limit(goal.y, -maxY, maxY);
     };
 
+    const lookAtFocus = () => {
+      const box = getFrame();
+      const canvas = box && getCanvas(box);
+      if (!focus || !box || !canvas) return;
+      goal.scale = focus.scale;
+      goal.x = -(focus.x / 100 - 0.5) * canvas.offsetWidth * goal.scale;
+      goal.y = -(focus.y / 100 - 0.5) * canvas.offsetHeight * goal.scale;
+      glide();
+    };
+
     const step = (time: number) => {
       // The first frame can carry a timestamp from before the wheel event.
       const part = 1 - Math.exp(-limit(time - lastTime, 0, 100) / EASE_MS);
@@ -114,6 +126,7 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
 
     /** Keeps the point under the mouse or between the fingers in place. */
     const zoomTo = (scale: number, clientX?: number, clientY?: number) => {
+      focus = null;
       const box = getFrame();
       if (!box) return;
       const rect = box.getBoundingClientRect();
@@ -135,15 +148,26 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
 
     return {
       apply,
+      /** Moves a point of the map (in percent) to the middle. */
+      lookAt: (x: number, y: number, scale: number) => {
+        focus = { x, y, scale: limit(scale, MIN_SCALE, MAX_SCALE), until: performance.now() + 4000 };
+        lookAtFocus();
+      },
+      onPictureLoad: () => {
+        if (focus && performance.now() < focus.until) lookAtFocus();
+        apply();
+      },
       zoomTo,
       zoomBy: (factor: number, clientX?: number, clientY?: number) => zoomTo(goal.scale * factor, clientX, clientY),
       getScale: () => goal.scale,
       reset: () => {
+        focus = null;
         Object.assign(goal, { x: 0, y: 0, scale: 1 });
         glide();
       },
       /** Follows the hand without easing. */
       panBy: (dx: number, dy: number) => {
+        focus = null;
         const before = { ...goal };
         goal.x += dx;
         goal.y += dy;
@@ -227,14 +251,14 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
     box.addEventListener('gesturestart', onGestureStart, { passive: false });
     box.addEventListener('gesturechange', onGestureChange, { passive: false });
     // The size of the map is only known once its picture has loaded.
-    box.addEventListener('load', view.apply, true);
+    box.addEventListener('load', view.onPictureLoad, true);
     window.addEventListener('resize', view.apply);
     return () => {
       window.removeEventListener('wheel', onAnyWheel, true);
       box.removeEventListener('wheel', onWheel);
       box.removeEventListener('gesturestart', onGestureStart);
       box.removeEventListener('gesturechange', onGestureChange);
-      box.removeEventListener('load', view.apply, true);
+      box.removeEventListener('load', view.onPictureLoad, true);
       window.removeEventListener('resize', view.apply);
     };
   }, [isFullscreen, view, fullRef, previewRef]);

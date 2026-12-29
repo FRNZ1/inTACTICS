@@ -14,8 +14,9 @@ import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
 import { useMapView } from '../../lib/useMapView';
 import { arrangePlans, forgetPosition, getPlanKey, getPlanView, getShownPosition, joinBluePlans, moveOldDrawings, placeOnPlan, type PlanView } from '../../lib/planLayout';
-import { getPlaces, PLACE_NAMES, type PlaceKind } from '../../lib/markerPositions';
+import { getPlacePosition, getPlaces, PLACE_NAMES, type Place, type PlaceKind } from '../../lib/markerPositions';
 import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
+import { StairsWindow, type StairsExit } from '../../components/StairsWindow';
 import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from '../../components/TacticalGlobalToast';
@@ -470,6 +471,10 @@ export const TacticalBlueprint = ({
 
     const mapContainerRef = useRef<HTMLDivElement | null>(null);
     const previewContainerRef = useRef<HTMLDivElement | null>(null);
+    /** Stairs whose exits are shown in a window: while the mouse is on them, or to choose between several floors. */
+    const [openStairs, setOpenStairs] = useState<{ id: string; isChoice: boolean } | null>(null);
+    /** Stairs one just came out of. */
+    const [arrival, setArrival] = useState<{ mapId: string; floor: number; plan: string; ids: string[]; fromFloor: number } | null>(null);
     const mapView = useMapView(mapContainerRef, previewContainerRef, isFullscreen);
     // Mouse button or fingers that are down on the map right now, by pointer id.
     const pointersRef = useRef(new Map<number, { x: number; y: number }>());
@@ -1364,36 +1369,94 @@ export const TacticalBlueprint = ({
         });
     };
 
+    const getPlanImage = (floor: any, planName: string): string => {
+        let image = '';
+        if (floor?.planUrls?.[planName]) {
+            image = floor.planUrls[planName];
+        } else if (planName === 'Plan A') {
+            image = floor?.planAUrl || map?.planAImage || floor?.url || map?.image || '';
+        } else if (planName === 'Plan B') {
+            image = floor?.planBUrl || map?.planBImage || floor?.planAUrl || map?.planAImage || floor?.url || map?.image || '';
+        } else if (planName === 'Plan Blue1' || planName === 'Plan Blue 1' || planName === 'Blue1' || planName === 'Blue 1') {
+            image = floor?.planUrls?.['Plan Blue1'] 
+                || floor?.planUrls?.['Blue1'] 
+                || floor?.blue1Url 
+                || map?.blue1Image 
+                || map?.planBlue1Image 
+                || (map?.id === 'ron_gas' ? 'https://images.steamusercontent.com/ugc/2523778827659601613/1C290698DF614012E3FCB7B8DDCB485652BE9376/' : '');
+        } else if (planName === 'Plan Blue2' || planName === 'Plan Blue 2' || planName === 'Blue2' || planName === 'Blue 2') {
+            image = floor?.planUrls?.['Plan Blue2'] 
+                || floor?.planUrls?.['Blue2'] 
+                || floor?.blue2Url 
+                || map?.blue2Image 
+                || map?.planBlue2Image 
+                || floor?.planUrls?.['Plan Blue1'] 
+                || map?.blue1Image 
+                || (map?.id === 'ron_gas' ? 'https://images.steamusercontent.com/ugc/2523778827659601613/1C290698DF614012E3FCB7B8DDCB485652BE9376/' : '');
+        } else {
+            image = floor?.url || map?.image || '';
+        }
+        return image;
+    };
     const activeBlueprint = blueprints[activeFloor] || blueprints[0];
-    let displayImage = '';
-    if (activeBlueprint?.planUrls?.[activePlan]) {
-        displayImage = activeBlueprint.planUrls[activePlan];
-    } else if (activePlan === 'Plan A') {
-        displayImage = activeBlueprint?.planAUrl || map?.planAImage || activeBlueprint?.url || map?.image || '';
-    } else if (activePlan === 'Plan B') {
-        displayImage = activeBlueprint?.planBUrl || map?.planBImage || activeBlueprint?.planAUrl || map?.planAImage || activeBlueprint?.url || map?.image || '';
-    } else if (activePlan === 'Plan Blue1' || activePlan === 'Plan Blue 1' || activePlan === 'Blue1' || activePlan === 'Blue 1') {
-        displayImage = activeBlueprint?.planUrls?.['Plan Blue1'] 
-            || activeBlueprint?.planUrls?.['Blue1'] 
-            || activeBlueprint?.blue1Url 
-            || map?.blue1Image 
-            || map?.planBlue1Image 
-            || (map?.id === 'ron_gas' ? 'https://images.steamusercontent.com/ugc/2523778827659601613/1C290698DF614012E3FCB7B8DDCB485652BE9376/' : '');
-    } else if (activePlan === 'Plan Blue2' || activePlan === 'Plan Blue 2' || activePlan === 'Blue2' || activePlan === 'Blue 2') {
-        displayImage = activeBlueprint?.planUrls?.['Plan Blue2'] 
-            || activeBlueprint?.planUrls?.['Blue2'] 
-            || activeBlueprint?.blue2Url 
-            || map?.blue2Image 
-            || map?.planBlue2Image 
-            || activeBlueprint?.planUrls?.['Plan Blue1'] 
-            || map?.blue1Image 
-            || (map?.id === 'ron_gas' ? 'https://images.steamusercontent.com/ugc/2523778827659601613/1C290698DF614012E3FCB7B8DDCB485652BE9376/' : '');
-    } else {
-        displayImage = activeBlueprint?.url || map?.image || '';
-    }
+    const displayImage = getPlanImage(activeBlueprint, activePlan);
 
     const planView = getPlanView(map, activeBlueprint, activePlan, displayImage);
     planViewRef.current = planView;
+
+    // --- STAIRS: a click leads to the floor where one comes out ---
+    const places = getPlaces(map?.id).filter((place) => blueprints[place.floor]);
+    const getFloorName = (floor: number) => blueprints[floor]?.name || `${floor + 1}`;
+    const isArrivalShown = arrival && arrival.mapId === map?.id && arrival.floor === activeFloor && arrival.plan === activePlan;
+    /** Exits of a staircase, one entry per floor. If the plan shown lacks the exit, Plan Blue1 shows it. */
+    const getExits = (stairs: Place): StairsExit[] => {
+        const byFloor = new Map<number, Place[]>();
+        for (const id of stairs.exits || []) {
+            const exit = places.find((place) => place.id === id);
+            if (exit) byFloor.set(exit.floor, [...(byFloor.get(exit.floor) || []), exit]);
+        }
+        return [...byFloor].map(([floor, exits]) => {
+            for (const plan of [activePlan, 'Plan Blue1']) {
+                const image = getPlanImage(blueprints[floor], plan);
+                const view = getPlanView(map, blueprints[floor], plan, image);
+                const points = exits.map((exit) => getPlacePosition(exit, view));
+                if (points.every((point) => point !== null)) return { floor, floorName: getFloorName(floor), plan, image, points: points as { x: number; y: number }[], ids: exits.map((exit) => exit.id as string) };
+            }
+            return null;
+        }).filter((exit) => exit !== null);
+    };
+    const takeStairs = (exit: StairsExit, isPlanner: boolean) => {
+        setOpenStairs(null);
+        setPreviewPoint(null);
+        setPreviewObjective(null);
+        setArrival({ mapId: map.id, floor: exit.floor, plan: exit.plan, ids: exit.ids, fromFloor: activeFloor });
+        handleFloorChange(exit.floor);
+        if (exit.plan !== activePlan) {
+            showTacticalToast(language === 'de' ? `${activePlan} zeigt diesen Ausgang nicht. Du siehst jetzt ${exit.plan}.` : `${activePlan} does not show this exit. You now see ${exit.plan}.`, 'info');
+            setActivePlan(exit.plan);
+            saveUserPreferences({ activePlan: exit.plan });
+        }
+        // On a phone a zoomed map below the text would catch the finger that scrolls the page.
+        const canZoom = isPlanner || window.matchMedia('(hover: hover)').matches;
+        const x = exit.points.reduce((sum, point) => sum + point.x, 0) / exit.points.length;
+        const y = exit.points.reduce((sum, point) => sum + point.y, 0) / exit.points.length;
+        requestAnimationFrame(() => mapView.lookAt(x, y, canZoom ? Math.max(1.8, mapView.getScale()) : mapView.getScale()));
+    };
+    const onStairsClick = (stairs: Place, isPlanner: boolean) => {
+        const exits = getExits(stairs);
+        if (exits.length === 1) takeStairs(exits[0], isPlanner);
+        else if (exits.length > 1) {
+            setPreviewPoint(null);
+            setPreviewObjective(null);
+            setOpenStairs(openStairs?.id === stairs.id && openStairs?.isChoice ? null : { id: stairs.id as string, isChoice: true });
+        }
+    };
+    const renderStairsWindow = (isPlanner: boolean) => {
+        const stairs = openStairs && places.find((place) => place.id === openStairs.id && place.floor === activeFloor);
+        const point = stairs && getPlacePosition(stairs, planView);
+        if (!stairs || !point || !showFloorObjects || (!openStairs.isChoice && floorItems.some(isPreviewed))) return null;
+        return <StairsWindow x={point.x} y={point.y} exits={getExits(stairs)} isInverted={isInverted} onTake={openStairs.isChoice ? (exit) => takeStairs(exit, isPlanner) : undefined} onClose={() => setOpenStairs(null)} />;
+    };
 
     const isInverted = blueprintInvert ?? false;
 
@@ -2118,22 +2181,50 @@ export const TacticalBlueprint = ({
                         </svg>
 
                         {/* Stairs and further places. Small, so that they do not cover the plan. */}
-                        {showFloorObjects && planView.hasPositions && getPlaces(map?.id, activeFloor).map((place) => {
-                            const { x, y } = planView.isSeparate ? planView.fromShared(place.x, place.y) : planView.toPlan(place.x, place.y);
-                            if (x < 0 || x > 100 || y < 0 || y > 100) return null;
+                        {showFloorObjects && places.filter((place) => place.floor === activeFloor).map((place) => {
+                            const point = getPlacePosition(place, planView);
+                            if (!point) return null;
                             const PlaceIcon = PLACE_ICONS[place.kind];
-                            const isStairs = place.kind === 'up' || place.kind === 'down' || place.kind === 'upDown';
                             const label = PLACE_NAMES[place.kind][language === 'de' ? 'de' : 'en'];
+                            const shared = 'absolute z-40 flex items-center justify-center w-4 h-4 rounded border shadow-md text-white';
+                            const position = { left: `${point.x}%`, top: `${point.y}%`, transform: 'translate(-50%, -50%) scale(var(--marker-scale, 1))' };
+                            const clickable = interactive && activeTool !== 'pan' ? 'pointer-events-none' : 'pointer-events-auto';
+                            if (!place.exits) {
+                                return (
+                                    <div key={`place-${place.kind}-${place.x}-${place.y}`} data-place={place.kind} title={label} className={`${shared} ${clickable} bg-amber-600 border-amber-100/80`} style={position}>
+                                        <PlaceIcon size={11} strokeWidth={2.5} aria-label={label} />
+                                    </div>
+                                );
+                            }
+                            const isExit = isArrivalShown && arrival.ids.includes(place.id as string);
+                            const targets = [...new Set(place.exits.map((id) => places.find((other) => other.id === id)?.floor))]
+                                .filter((floor) => floor !== undefined).map((floor) => getFloorName(floor as number)).join(' / ');
                             return (
-                                <div
-                                    key={`place-${place.kind}-${place.x}-${place.y}`}
+                                <button
+                                    key={`stairs-${place.id}`}
+                                    type="button"
                                     data-place={place.kind}
-                                    title={label}
-                                    className={`absolute z-40 flex items-center justify-center w-4 h-4 rounded border shadow-md ${interactive && activeTool !== 'pan' ? 'pointer-events-none' : 'pointer-events-auto'} ${isStairs ? 'bg-sky-700 border-sky-200/80' : 'bg-amber-600 border-amber-100/80'} text-white`}
-                                    style={{ left: `${x}%`, top: `${y}%`, transform: 'translate(-50%, -50%) scale(var(--marker-scale, 1))' }}
+                                    data-stairs={place.id}
+                                    aria-label={`${label}: ${targets}`}
+                                    // The larger area around the small symbol makes it easy to hit with a finger.
+                                    className={`${shared} ${clickable} cursor-pointer bg-sky-700 border-sky-200/80 hover:bg-sky-500 after:absolute after:-inset-2.5 after:content-[''] ${isExit ? 'z-[56] ring-2 ring-yellow-300' : ''}`}
+                                    style={position}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (e.detail === 0 || !hasMovedRef.current) onStairsClick(place, interactive);
+                                    }}
+                                    onPointerEnter={(e) => { if (e.pointerType === 'mouse' && !openStairs?.isChoice) setOpenStairs({ id: place.id as string, isChoice: false }); }}
+                                    onPointerLeave={() => { if (!openStairs?.isChoice) setOpenStairs(null); }}
                                 >
-                                    <PlaceIcon size={11} strokeWidth={2.5} aria-label={label} />
-                                </div>
+                                    {isExit && <span aria-hidden="true" className="absolute -inset-1 rounded-md border-2 border-yellow-300 animate-ping [animation-iteration-count:4] [animation-fill-mode:forwards] pointer-events-none" />}
+                                    <PlaceIcon size={11} strokeWidth={2.5} />
+                                    {isExit && (
+                                        <span data-stairs-exit className={`absolute ${point.y < 15 ? 'top-full mt-2' : 'bottom-full mb-2'} ${point.x > 65 ? '-right-1' : point.x < 35 ? '-left-1' : 'left-1/2 -translate-x-1/2'} px-2 py-1 rounded-md bg-yellow-300 text-black text-[11px] leading-tight font-bold whitespace-nowrap shadow-lg pointer-events-none`}>
+                                            {isSmallWindow ? (language === 'de' ? 'Ausgang' : 'Exit') : (language === 'de' ? 'Hier kommst du heraus' : 'You come out here')}
+                                            <span className={isSmallWindow ? 'hidden' : 'block font-medium'}>{language === 'de' ? `von: ${getFloorName(arrival.fromFloor)}` : `from: ${getFloorName(arrival.fromFloor)}`}</span>
+                                        </span>
+                                    )}
+                                </button>
                             );
                         })}
 
@@ -2317,6 +2408,7 @@ export const TacticalBlueprint = ({
                     )}
                 </div>
             </div>
+            {interactive === isFullscreen && renderStairsWindow(interactive)}
             {(interactive || showFloorObjects || isSuperadmin) && interactive === isFullscreen && renderItemPopup()}
             {interactive && renderItemCard(true)}
             {planNotes.length > 0 && (
