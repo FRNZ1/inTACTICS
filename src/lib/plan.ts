@@ -1,12 +1,15 @@
 /**
  * Route markers of one map as the planner keeps them:
- * { "Plan A_0": { blue: { past, present, future }, red: { ... } } }
+ * { "Plan A_0": { blue: { past, present, future }, red: { ... }, gold: { ... } } }
+ * Gold stands for the entire team. Plans from before gold simply lack it.
  */
 export type Markers = Record<string, any>;
 
-const TEAMS = ['blue', 'red'] as const;
+export const TEAMS = ['blue', 'red', 'gold'] as const;
+export type Team = (typeof TEAMS)[number];
+export const isTeam = (value: unknown): value is Team => TEAMS.includes(value as Team);
 
-const presentOf = (floor: any, team: 'blue' | 'red'): any[] => {
+export const presentOf = (floor: any, team: Team): any[] => {
   // Older plans kept one team only.
   if (Array.isArray(floor?.present)) return team === 'blue' ? floor.present : [];
   return floor?.[team]?.present || [];
@@ -16,9 +19,9 @@ const presentOf = (floor: any, team: 'blue' | 'red'): any[] => {
 export function compactPlan(markers: Markers | null | undefined): Markers {
   const plan: Markers = {};
   for (const [key, floor] of Object.entries(markers || {})) {
-    const [blue, red] = TEAMS.map(team => presentOf(floor, team).map(({ id, x, y, type }) => ({ id, x, y, type })));
-    if (blue.length || red.length) {
-      plan[key] = { blue: { past: [], present: blue, future: [] }, red: { past: [], present: red, future: [] } };
+    const points = TEAMS.map(team => presentOf(floor, team).map(({ id, x, y, type }) => ({ id, x, y, type })));
+    if (points.some(list => list.length)) {
+      plan[key] = Object.fromEntries(TEAMS.map((team, i) => [team, { past: [], present: points[i], future: [] }]));
     }
   }
   return plan;
@@ -42,9 +45,9 @@ export function decodePlan(text: string): Markers | null {
   try {
     const bytes = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     const plan: Markers = {};
-    for (const [key, blue, red] of JSON.parse(new TextDecoder().decode(bytes))) {
+    for (const [key, ...teams] of JSON.parse(new TextDecoder().decode(bytes))) {
       const toTeam = (points: any[]) => ({ past: [], present: points.filter(isPoint).map(([type, x, y], i) => ({ id: `shared_${i}`, type, x, y })), future: [] });
-      plan[String(key)] = { blue: toTeam(blue), red: toTeam(red) };
+      plan[String(key)] = Object.fromEntries(TEAMS.map((team, i) => [team, toTeam(teams[i] || [])]));
     }
     return isEmptyPlan(plan) ? null : plan;
   } catch {

@@ -3,7 +3,7 @@ import { Img } from '../../components/Img';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
     MapPin, Search, ChevronUp, ChevronDown, Circle, Edit2, Crosshair, Flag, X, Check,
-    ZoomIn, ZoomOut, Maximize, Minimize, Hand, Target, Skull, Shield, CheckCircle, Undo, Redo, Users, Trash2, Plus, Settings,
+    ZoomIn, ZoomOut, Keyboard, Maximize, Minimize, Hand, Target, Skull, Shield, CheckCircle, Undo, Redo, Users, Trash2, Plus, Settings,
     Flame, LogIn, Eye, HeartPulse, Wind, ShieldAlert,
     Bomb, Lock, Unlock, HelpCircle, AlertTriangle, Radio, Activity, Compass, Footprints,
     Sparkles, List, EyeOff, Maximize2, Minimize2, Layers, User,
@@ -14,7 +14,8 @@ import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
 import { useMapView } from '../../lib/useMapView';
 import { arrangePlans, getPlanView, moveOldDrawings, type PlanView } from '../../lib/planLayout';
-import { encodePlan, isEmptyPlan, isSamePlan, Markers } from '../../lib/plan';
+import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
+import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from '../../components/TacticalGlobalToast';
 
@@ -84,6 +85,26 @@ export const renderCustomIcon = (iconName: string, size: number = 14, className:
             return <Flag size={size} className={className} style={style} />;
     }
 };
+
+const LEADER_COLOR = '#06b6d4';
+/** One color per player, none of them close to the team colors blue, red and gold. */
+const OVERLAY_COLORS = ['#22c55e', '#a78bfa', '#f472b6', '#a3e635', '#fb923c'];
+const TEAM_COLORS: Record<Team, string> = { blue: '#3b82f6', red: '#ef4444', gold: '#facc15' };
+const TEAM_NAMES: Record<Team, string> = { blue: 'Blue', red: 'Red', gold: 'Gold' };
+const TEAM_BUTTONS: Record<Team, string> = { blue: 'bg-blue-600 text-white', red: 'bg-red-600 text-white', gold: 'bg-yellow-400 text-black' };
+const PLANNER_TOOLS = [
+    { key: 'V', id: 'pan', icon: Hand, color: 'text-white', label: 'Pan' },
+    { key: '1', id: 'move', icon: MapPin, color: 'text-green-500', label: 'Set Waypoint' },
+    { key: '2', id: 'breach', icon: Target, color: 'text-red-500', label: 'Breach / Entry' },
+    { key: '3', id: 'hold', icon: Shield, color: 'text-blue-500', label: 'Secure / Hold' },
+    { key: '4', id: 'suspect', icon: Skull, color: 'text-orange-500', label: 'Hostile Contact' },
+    { key: '5', id: 'flashbang', icon: Flame, color: 'text-yellow-400', label: 'Flashbang Deployed' },
+    { key: '6', id: 'door', icon: LogIn, color: 'text-purple-400', label: 'Breach / Clear Door' },
+    { key: '7', id: 'sniper', icon: Eye, color: 'text-cyan-400', label: 'Sniper Overwatch' },
+    { key: '8', id: 'heal', icon: HeartPulse, color: 'text-pink-500', label: 'Medic / First Aid' },
+    { key: '9', id: 'smoke', icon: Wind, color: 'text-neutral-300', label: 'Smoke Deployed' },
+    { key: '0', id: 'shield_riot', icon: ShieldAlert, color: 'text-amber-500', label: 'Riot Shield Cover' }
+];
 
 const NO_MARKERS: Markers = {};
 /** Plans from a shared link that were taken over or hidden. They stay away when the map is opened again. */
@@ -214,7 +235,8 @@ export const TacticalBlueprint = ({
     const [showAdminConsole, setShowAdminConsole] = useState(false);
     const [activePlan, setActivePlan] = useState('Plan A');
     const [blueprintInvert, setBlueprintInvert] = useState<boolean | null>(null);
-    const [activeTeam, setActiveTeam] = useState('blue'); // 'blue' | 'red'
+    const [activeTeam, setActiveTeam] = useState<Team>('blue');
+    const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
     const [activeTool, setActiveTool] = useState('pan'); // 'pan' | 'move' | 'breach' | 'hold' | 'suspect'
     const [showObjectives, setShowObjectives] = useState(true);
     const [activeObjHighlight, setActiveObjHighlight] = useState(null);
@@ -239,7 +261,7 @@ export const TacticalBlueprint = ({
         if (initialPlan) {
             setActivePlan(initialPlan);
         }
-        if (initialTeam === 'blue' || initialTeam === 'red') {
+        if (isTeam(initialTeam)) {
             setActiveTeam(initialTeam);
         }
         if (initialEntryPointId) {
@@ -794,7 +816,7 @@ export const TacticalBlueprint = ({
                 } else {
                     setActivePlan('Plan A');
                 }
-                if (prefs.activeTeam !== undefined) {
+                if (isTeam(prefs.activeTeam)) {
                     setActiveTeam(prefs.activeTeam);
                 } else {
                     setActiveTeam('blue');
@@ -972,24 +994,46 @@ export const TacticalBlueprint = ({
 
     const currentFloorKey = `${activePlan}_${activeFloor}`;
 
-    const getFloorData = (data) => {
+    const getFloorData = (data): Record<Team, { past: any[]; present: any[]; future: any[] }> => {
         const fd = data[currentFloorKey];
-        if (!fd) return { blue: { past: [], present: [], future: [] }, red: { past: [], present: [], future: [] } };
-        // Legacy conversion helper
-        if (fd.present) {
-            return {
-                blue: { past: fd.past || [], present: fd.present || [], future: fd.future || [] },
-                red: { past: [], present: [], future: [] }
-            };
-        }
-        return fd;
+        return Object.fromEntries(TEAMS.map(team => [team, {
+            past: fd?.[team]?.past || [],
+            present: presentOf(fd, team),
+            future: fd?.[team]?.future || []
+        }])) as any;
     };
 
     const floorData = getFloorData(markersData);
-    const teamData = floorData[activeTeam] || { past: [], present: [], future: [] };
 
-    const canUndo = teamData.past.length > 0;
-    const canRedo = teamData.future.length > 0;
+    // Undo takes back the last step on this floor, whichever team it belonged to.
+    const undoSteps = useRef<{ floor: string; team: Team }[]>([]);
+    const redoSteps = useRef<{ floor: string; team: Team }[]>([]);
+    const nextTeam = (steps: { floor: string; team: Team }[], list: 'past' | 'future'): Team | undefined =>
+        [...steps].reverse().find(step => step.floor === currentFloorKey && floorData[step.team][list].length > 0)?.team
+        || [activeTeam, ...TEAMS].find(team => floorData[team][list].length > 0);
+    const undoTeam = nextTeam(undoSteps.current, 'past');
+    const redoTeam = nextTeam(redoSteps.current, 'future');
+    const canUndo = Boolean(undoTeam);
+    const canRedo = Boolean(redoTeam);
+
+    /** Moves the last step of a team on this floor from one list to the other. */
+    const moveStep = (from: typeof undoSteps, to: typeof undoSteps, team: Team) => {
+        const index = from.current.findLastIndex(step => step.floor === currentFloorKey && step.team === team);
+        if (index >= 0) from.current.splice(index, 1);
+        to.current.push({ floor: currentFloorKey, team });
+    };
+
+    const updateTeam = (team: Team, change: (td: { past: any[]; present: any[]; future: any[] }) => typeof td) =>
+        setMarkersData(prev => {
+            const fd = getFloorData(prev);
+            return { ...prev, [currentFloorKey]: { ...fd, [team]: change(fd[team]) } };
+        });
+
+    const editTeam = (team: Team, change: (present: any[]) => any[]) => {
+        undoSteps.current.push({ floor: currentFloorKey, team });
+        redoSteps.current = redoSteps.current.filter(step => step.floor !== currentFloorKey);
+        updateTeam(team, td => ({ past: [...td.past, td.present], present: change(td.present), future: [] }));
+    };
 
     // --- INTERACTION LOGIC (PAN, ZOOM, DRAW & SCROLL LOCK) ---
     // 1. Lock document body scrolling when in fullscreen tactical planner
@@ -1096,104 +1140,102 @@ export const TacticalBlueprint = ({
         if (!isFullscreen || activeTool === 'pan') return;
 
         const newMarker = { id: Date.now(), x, y, type: activeTool };
-
-        setMarkersData(prev => {
-            const fd = getFloorData(prev);
-            const td = fd[activeTeam] || { past: [], present: [], future: [] };
-            return {
-                ...prev,
-                [currentFloorKey]: {
-                    ...fd,
-                    [activeTeam]: {
-                        past: [...td.past, td.present],
-                        present: [...td.present, newMarker],
-                        future: []
-                    }
-                }
-            };
-        });
+        editTeam(activeTeam, present => [...present, newMarker]);
     };
 
-    const handleMarkerDoubleClick = (e, mId, team) => {
+    const handleMarkerDoubleClick = (e, mId, team: Team) => {
         e.stopPropagation();
-        setMarkersData(prev => {
-            const fd = getFloorData(prev);
-            const td = fd[team] || { past: [], present: [], future: [] };
-            return {
-                ...prev,
-                [currentFloorKey]: {
-                    ...fd,
-                    [team]: {
-                        past: [...td.past, td.present],
-                        present: td.present.filter(m => m.id !== mId),
-                        future: []
-                    }
-                }
-            };
-        });
+        editTeam(team, present => present.filter(m => m.id !== mId));
     };
 
     const undo = () => {
-        setMarkersData(prev => {
-            const fd = getFloorData(prev);
-            const td = fd[activeTeam];
-            if (!td || td.past.length === 0) return prev;
-
-            const newPast = [...td.past];
-            return {
-                ...prev,
-                [currentFloorKey]: {
-                    ...fd,
-                    [activeTeam]: {
-                        past: newPast,
-                        present: newPast.pop(),
-                        future: [td.present, ...td.future]
-                    }
-                }
-            };
+        if (!undoTeam) return;
+        moveStep(undoSteps, redoSteps, undoTeam);
+        updateTeam(undoTeam, td => td.past.length === 0 ? td : {
+            past: td.past.slice(0, -1),
+            present: td.past[td.past.length - 1],
+            future: [td.present, ...td.future]
         });
     };
 
     const redo = () => {
-        setMarkersData(prev => {
-            const fd = getFloorData(prev);
-            const td = fd[activeTeam];
-            if (!td || td.future.length === 0) return prev;
-
-            const newFuture = [...td.future];
-            return {
-                ...prev,
-                [currentFloorKey]: {
-                    ...fd,
-                    [activeTeam]: {
-                        past: [...td.past, td.present],
-                        present: newFuture.shift(),
-                        future: newFuture
-                    }
-                }
-            };
+        if (!redoTeam) return;
+        moveStep(redoSteps, undoSteps, redoTeam);
+        updateTeam(redoTeam, td => td.future.length === 0 ? td : {
+            past: [...td.past, td.present],
+            present: td.future[0],
+            future: td.future.slice(1)
         });
     };
 
     const clearMarkers = () => {
-        setMarkersData(prev => {
-            const fd = getFloorData(prev);
-            const td = fd[activeTeam];
-            if (!td || td.present.length === 0) return prev;
-
-            return {
-                ...prev,
-                [currentFloorKey]: {
-                    ...fd,
-                    [activeTeam]: {
-                        past: [...td.past, td.present],
-                        present: [],
-                        future: []
-                    }
-                }
-            };
-        });
+        if (floorData[activeTeam].present.length > 0) editTeam(activeTeam, () => []);
     };
+
+    const chooseTeam = (team: Team) => {
+        setActiveTeam(team);
+        saveUserPreferences({ activeTeam: team });
+    };
+
+    // --- KEYBOARD SHORTCUTS OF THE PLANNER ---
+    const canDraw = !(isSuperadmin && isTacticalStopped);
+    const handlePlannerKey = (e: KeyboardEvent) => {
+        const target = e.target as HTMLElement;
+        const isTyping = target.isContentEditable || Boolean(target.closest?.('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=button])'));
+        if (e.defaultPrevented || isTyping || isEntryPointModalOpen || shareModalOpen || customModal.isOpen || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+        const key = e.key.toLowerCase();
+
+        if (e.ctrlKey || e.metaKey) {
+            if (e.altKey || !canDraw) return;
+            if (key === 'z' && !e.shiftKey) undo();
+            else if (key === 'z' || (key === 'y' && !e.shiftKey)) redo();
+            else return;
+            e.preventDefault();
+            return;
+        }
+        if (e.altKey) return;
+
+        const plans = getMapPlans(map);
+        const step = (length: number, now: number, by: number) => (now + by + length) % length;
+        const showPlan = (by: number) => {
+            const plan = plans[step(plans.length, Math.max(0, plans.indexOf(activePlan)), by)];
+            setActivePlan(plan);
+            saveUserPreferences({ activePlan: plan });
+        };
+        const showFloor = (by: number) => {
+            if (blueprints.length > 1) handleFloorChange(step(blueprints.length, activeFloor, by));
+        };
+        const tool = canDraw && !e.repeat && PLANNER_TOOLS.find(entry => entry.key.toLowerCase() === key);
+        const actions: Record<string, () => void> = {
+            arrowup: () => showFloor(1),
+            arrowdown: () => showFloor(-1),
+            arrowleft: () => showPlan(-1),
+            arrowright: () => showPlan(1),
+            '+': () => mapView.zoomBy(1.4),
+            '=': () => mapView.zoomBy(1.4),
+            '-': () => mapView.zoomBy(1 / 1.4),
+            f: () => mapView.reset(),
+            '?': () => setIsShortcutsOpen(isOpen => !isOpen),
+            escape: () => {
+                if (isShortcutsOpen) setIsShortcutsOpen(false);
+                else if (activeTool !== 'pan') setActiveTool('pan');
+                else setIsFullscreen(false);
+            },
+            ...(canDraw && { b: () => chooseTeam('blue'), r: () => chooseTeam('red'), g: () => chooseTeam('gold') }),
+        };
+        if (tool) setActiveTool(tool.id);
+        else if (Object.hasOwn(actions, key)) actions[key]();
+        else return;
+        e.preventDefault();
+    };
+    const plannerKeyRef = useRef(handlePlannerKey);
+    plannerKeyRef.current = handlePlannerKey;
+    useEffect(() => {
+        if (!isFullscreen) return;
+        const onKey = (e: KeyboardEvent) => plannerKeyRef.current(e);
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isFullscreen]);
 
     const handleShowObjective = (obj) => {
         if (activeFloor !== obj.floor) setActiveFloor(obj.floor);
@@ -1201,12 +1243,11 @@ export const TacticalBlueprint = ({
         setTimeout(() => setActiveObjHighlight(null), 3000);
     };
 
-    const getTeamColor = (team) => team === 'red' ? 'text-red-500' : 'text-blue-500';
-    const getTeamHex = (team) => team === 'red' ? '#ef4444' : '#3b82f6';
+    const getTeamHex = (team: Team) => TEAM_COLORS[team];
 
-    const renderMarkerIcon = (type, team, colorHex?: string) => {
-        const colorClass = colorHex ? '' : (type === 'suspect' ? 'text-orange-500' : getTeamColor(team));
-        const styleObj = colorHex ? { color: colorHex } : {};
+    const renderMarkerIcon = (type, team: Team) => {
+        const colorClass = '';
+        const styleObj = { color: type === 'suspect' ? '#f97316' : getTeamHex(team) };
         switch (type) {
             case 'breach': return <Target size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
             case 'suspect': return <Skull size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
@@ -1222,7 +1263,7 @@ export const TacticalBlueprint = ({
     };
 
     // --- VECTOR DRAWINGS (WITH STROKE PROTECTION & MULTI-USER MARKERS) ---
-    const renderTeamLines = (team, markers, customColorHex?: string, opName?: string) => {
+    const renderTeamLines = (team: Team, markers, customColorHex?: string, opName?: string) => {
         let lastNode = null;
         return markers.map((m, i) => {
             if (m.type === 'suspect') { lastNode = null; return null; }
@@ -1232,22 +1273,19 @@ export const TacticalBlueprint = ({
             lastNode = current;
 
             if (!prev) return null;
+            const ends = { x1: `${prev.x}%`, y1: `${prev.y}%`, x2: `${current.x}%`, y2: `${current.y}%`, vectorEffect: 'non-scaling-stroke' };
             return (
-                <line
-                    key={`line-${opName || 'self'}-${team}-${i}`}
-                    x1={`${prev.x}%`} y1={`${prev.y}%`}
-                    x2={`${current.x}%`} y2={`${current.y}%`}
-                    stroke={customColorHex || getTeamHex(team)}
-                    strokeWidth={3}
-                    strokeDasharray={customColorHex ? "4,4" : "6,6"}
-                    vectorEffect="non-scaling-stroke" // Prevents stroke lines from shrinking on resize/zoom out
-                    style={{ filter: 'drop-shadow(0px 2px 4px rgba(0,0,0,0.8))' }}
-                />
+                <g key={`line-${opName || 'self'}-${team}-${i}`} style={{ filter: 'drop-shadow(0px 2px 4px rgba(0,0,0,0.8))' }}>
+                    {/* Lines of other players lie on a band in the color of that player. */}
+                    {customColorHex && <line {...ends} stroke={customColorHex} strokeWidth={7} strokeOpacity={0.45} strokeLinecap="round" />}
+                    <line {...ends} stroke={getTeamHex(team)} strokeWidth={3} strokeDasharray={customColorHex ? '4,4' : '6,6'} />
+                </g>
             );
         });
     };
 
-    const renderMarkersForTeam = (team, markers, customColorHex?: string, isInteractive = true, opName?: string) => {
+    const hasDraggedMarkerRef = useRef(false);
+    const renderMarkersForTeam = (team: Team, markers, customColorHex?: string, isInteractive = true, opName?: string, author?: string) => {
         return markers.map((m, mIdx) => {
             return (
                 <div
@@ -1258,6 +1296,7 @@ export const TacticalBlueprint = ({
                         try {
                             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                         } catch(_) {}
+                        hasDraggedMarkerRef.current = false;
                         setDraggedElement({ id: m.id, type: 'waypoint', team } as any);
                     } : undefined}
                     onPointerMove={isInteractive ? (e) => {
@@ -1271,26 +1310,13 @@ export const TacticalBlueprint = ({
                         newX = Math.max(0, Math.min(100, newX));
                         newY = Math.max(0, Math.min(100, newY));
 
-                        setMarkersData(prev => {
-                            const fd = getFloorData(prev);
-                            const td = fd[team] || { past: [], present: [], future: [] };
-                            
-                            return {
-                                ...prev,
-                                [currentFloorKey]: {
-                                    ...fd,
-                                    [team]: {
-                                        ...td,
-                                        present: td.present.map(item => {
-                                            if (item.id === m.id) {
-                                                return { ...item, x: newX, y: newY };
-                                            }
-                                            return item;
-                                        })
-                                    }
-                                }
-                            };
-                        });
+                        const isFirstMove = !hasDraggedMarkerRef.current;
+                        if (isFirstMove && newX === m.x && newY === m.y) return;
+                        hasDraggedMarkerRef.current = true;
+                        const place = (present: any[]) => present.map(item => item.id === m.id ? { ...item, x: newX, y: newY } : item);
+                        // The whole drag is one step for undo.
+                        if (isFirstMove) editTeam(team, place);
+                        else updateTeam(team, td => ({ ...td, present: place(td.present) }));
                     } : undefined}
                     onPointerUp={isInteractive ? (e) => {
                         e.stopPropagation();
@@ -1299,7 +1325,7 @@ export const TacticalBlueprint = ({
                         } catch(_) {}
                         setDraggedElement(null);
                     } : undefined}
-                    className={`absolute z-20 cursor-move select-none pointer-events-auto`}
+                    className={`absolute z-20 select-none ${isInteractive ? 'cursor-move pointer-events-auto' : 'pointer-events-none'}`}
                     style={{
                         left: `${m.x}%`,
                         top: `${m.y}%`,
@@ -1308,9 +1334,16 @@ export const TacticalBlueprint = ({
                             : `translate(-50%, -50%) scale(var(--marker-scale, 1))`,
                         transformOrigin: m.type === 'move' ? 'bottom center' : 'center center'
                     }}
-                    title={opName ? `Planer: ${opName}` : "Doppelklick zum Entfernen, Ziehen zum Bewegen"}
+                    title={author ? `${author}, Team ${TEAM_NAMES[team]}` : say('Doppelklick zum Entfernen, Ziehen zum Bewegen', 'Double-click to remove, drag to move')}
                 >
-                    {renderMarkerIcon(m.type, team, customColorHex)}
+                    {author ? (
+                        <div className="relative rounded-full p-1.5 bg-black/75 border-2 shadow-lg" style={{ borderColor: customColorHex }}>
+                            {renderMarkerIcon(m.type, team)}
+                            <span className="absolute -top-2 -right-2 min-w-4 px-1 rounded-full text-[9px] leading-4 font-black text-black text-center" style={{ backgroundColor: customColorHex }}>{author.slice(0, 2).toUpperCase()}</span>
+                        </div>
+                    ) : renderMarkerIcon(m.type, team)}
+                    {/* Contacts are orange for every team, so a dot tells which team marked them. */}
+                    {m.type === 'suspect' && <span className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full border border-black" style={{ backgroundColor: getTeamHex(team) }} />}
                 </div>
             );
         });
@@ -1353,7 +1386,18 @@ export const TacticalBlueprint = ({
     const softObjectives = objectivesData.filter(o => o.type === 'soft');
 
     // MAPPED COLORS FOR SPECIAL MEMBER OVERLAYS
-    const OVERLAY_COLORS = ['#38bdf8', '#f97316', '#ec4899', '#8b5cf6', '#eab308'];
+    /** Plans of other people that are switched on, each with its own color. */
+    const planLayers: { id: string; author: string; color: string; plan: Markers }[] = [];
+    if (activeSquad && showLeaderPlan && activeSquad.leader !== squadName && squadRoutes.leaderMarkers) {
+        planLayers.push({ id: 'leader', author: activeSquad.leader, color: LEADER_COLOR, plan: squadRoutes.leaderMarkers });
+    }
+    if (activeSquad) Object.entries(squadRoutes.proposals || {}).forEach(([author, plan]: any, index) => {
+        if (author !== squadName && visibleProposals.includes(author)) planLayers.push({ id: `prop-${author}`, author, color: OVERLAY_COLORS[index % OVERLAY_COLORS.length], plan });
+    });
+    if (visibleSharedPlan) planLayers.push({ id: 'shared', author: say('Geteilt', 'Shared'), color: '#d946ef', plan: visibleSharedPlan });
+    const previewedRevision = previewRevisionId && squadRevisions.find(r => r.id === previewRevisionId);
+    if (previewedRevision) planLayers.push({ id: `rev-${previewRevisionId}`, author: previewedRevision.from, color: '#ffffff', plan: previewedRevision.markers });
+
 
     // --- FLOOR ITEMS FOR ACTIVE FLOOR ---
     const visibleFloorEPs = entryPoints.filter(ep => (ep.floor ?? 0) === activeFloor);
@@ -1748,7 +1792,7 @@ export const TacticalBlueprint = ({
 
     const renderMapArea = (interactive: boolean) => (
         <div
-            className="absolute inset-0 overflow-hidden touch-none rounded-2xl md:rounded-[2rem] overscroll-contain select-none [container-type:size]"
+            className={`absolute inset-0 overflow-hidden ${interactive || mapView.isZoomed ? 'touch-none overscroll-contain' : 'touch-pan-y'} rounded-2xl md:rounded-[2rem] select-none [container-type:size]`}
             ref={interactive ? mapContainerRef : previewContainerRef}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={handlePointerDown}
@@ -1759,7 +1803,7 @@ export const TacticalBlueprint = ({
             onDoubleClick={handleDoubleClick}
         >
             {/* Ambient Blurry Backdrop around the map image */}
-            {displayImage && (
+            {displayImage && interactive && (
                 <div className="absolute inset-0 overflow-hidden pointer-events-none select-none z-0">
                     <Img
                         src={displayImage}
@@ -1775,7 +1819,7 @@ export const TacticalBlueprint = ({
             )}
 
             {/* Inner blurry edge vignette for soft feathered borders */}
-            <div className="absolute inset-0 pointer-events-none z-10 shadow-[inset_0_0_60px_rgba(0,0,0,0.85)] rounded-2xl md:rounded-[2rem]" />
+            {interactive && <div className="absolute inset-0 pointer-events-none z-10 shadow-[inset_0_0_60px_rgba(0,0,0,0.85)] rounded-2xl md:rounded-[2rem]" />}
 
             <div
                 data-map-pan="true"
@@ -2034,41 +2078,10 @@ export const TacticalBlueprint = ({
                         
                         {/* --- RENDER SQUAD CO-DRAFTS INTEGRATION --- */}
                         <svg className="absolute inset-0 w-full h-full" style={{ zIndex: 15, overflow: 'visible' }}>
-                            {/* 1. Official Leader Plan Overlay */}
-                            {activeSquad && showLeaderPlan && activeSquad.leader !== squadName && squadRoutes.leaderMarkers && (
-                                <g key="squad-leader-lines">
-                                    {renderTeamLines('blue', getFloorData(squadRoutes.leaderMarkers).blue?.present || [], '#06b6d4', 'leader')}
-                                    {renderTeamLines('red', getFloorData(squadRoutes.leaderMarkers).red?.present || [], '#06b6d4', 'leader')}
-                                </g>
-                            )}
-
-                            {visibleSharedPlan && (
-                                <g key="shared-plan-lines">
-                                    {renderTeamLines('blue', getFloorData(visibleSharedPlan).blue?.present || [], '#d946ef', 'shared')}
-                                    {renderTeamLines('red', getFloorData(visibleSharedPlan).red?.present || [], '#d946ef', 'shared')}
-                                </g>
-                            )}
-
-                            {/* 2. Other Operator proposals overlay (with other custom colors) */}
-                            {activeSquad && Object.entries(squadRoutes.proposals || {}).map(([opName, opMarkers]: any, index) => {
-                                if (opName === squadName || !visibleProposals.includes(opName)) return null;
-                                const color = OVERLAY_COLORS[index % OVERLAY_COLORS.length];
-                                const floorFd = getFloorData(opMarkers);
-                                return (
-                                    <g key={`overlay-lines-${opName}-${index}`}>
-                                        {renderTeamLines('blue', floorFd.blue?.present || [], color, `prop-${opName}-${index}`)}
-                                        {renderTeamLines('red', floorFd.red?.present || [], color, `prop-${opName}-${index}`)}
-                                    </g>
-                                );
-                            })}
-
-                            {/* 3. Personal Live Route Plan (drawn by oneself) */}
-                            <g key="personal-blue-lines">
-                                {renderTeamLines('blue', floorData.blue?.present || [], undefined, 'personal')}
-                            </g>
-                            <g key="personal-red-lines">
-                                {renderTeamLines('red', floorData.red?.present || [], undefined, 'personal')}
-                            </g>
+                            {planLayers.map(layer => TEAMS.map(team => (
+                                <g key={`${layer.id}-${team}`}>{renderTeamLines(team, getFloorData(layer.plan)[team].present, layer.color, layer.id)}</g>
+                            )))}
+                            {TEAMS.map(team => <g key={team}>{renderTeamLines(team, floorData[team].present, undefined, 'personal')}</g>)}
                         </svg>
 
                         {/* Unified Floor Objects (Entry Points & Objectives & POIs) */}
@@ -2084,7 +2097,7 @@ export const TacticalBlueprint = ({
                             return (
                                 <div
                                     key={`floor-item-${item.itemType}-${item.rawId || item.id}-${itemIdx}`}
-                                    className={`absolute pointer-events-auto p-3 touch-none select-none ${isSuperadmin ? (isThisItemDragged ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'} ${
+                                    className={`absolute pointer-events-auto p-3 ${isSuperadmin || interactive || mapView.isZoomed ? 'touch-none' : 'touch-pan-y'} select-none ${isSuperadmin ? (isThisItemDragged ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'} ${
                                         isPreviewActive || isThisItemDragged ? 'z-[95]' : 'z-50'
                                     }`}
                                     style={{
@@ -2197,7 +2210,7 @@ export const TacticalBlueprint = ({
                                                 setPreviewObjective(previewObjective?.id === item.rawId ? null : item.raw);
                                             }
                                         }}
-                                        className={`relative flex items-center justify-center rounded-full border-2 shadow-[0_4px_14px_rgba(0,0,0,0.9)] hover:scale-115 active:scale-95 transition-all duration-300 ring-2 ring-black/80 touch-none select-none ${
+                                        className={`relative flex items-center justify-center rounded-full border-2 shadow-[0_4px_14px_rgba(0,0,0,0.9)] hover:scale-115 active:scale-95 transition-all duration-300 ring-2 ring-black/80 ${isSuperadmin || interactive || mapView.isZoomed ? 'touch-none' : 'touch-pan-y'} select-none ${
                                             isSmallWindow ? 'w-7 h-7' : 'w-8 h-8'
                                         } ${
                                             isEp
@@ -2230,54 +2243,12 @@ export const TacticalBlueprint = ({
                             );
                         })}
 
-                        {/* Other squad member proposed markers rendering */}
-                        {activeSquad && Object.entries(squadRoutes.proposals || {}).map(([opName, opMarkers]: any, index) => {
-                            if (opName === squadName || !visibleProposals.includes(opName)) return null;
-                            const color = OVERLAY_COLORS[index % OVERLAY_COLORS.length];
-                            const floorFd = getFloorData(opMarkers);
-                            return (
-                                <React.Fragment key={`overlay-markers-${opName}-${index}`}>
-                                    {renderMarkersForTeam('blue', floorFd.blue?.present || [], color, false, `prop-${opName}-${index}`)}
-                                    {renderMarkersForTeam('red', floorFd.red?.present || [], color, false, `prop-${opName}-${index}`)}
-                                </React.Fragment>
-                            );
-                        })}
-
-                        {/* Squad Leader Markers display for members */}
-                        {activeSquad && showLeaderPlan && activeSquad.leader !== squadName && squadRoutes.leaderMarkers && (
-                            <React.Fragment key="squad-leader-markers">
-                                {renderMarkersForTeam('blue', getFloorData(squadRoutes.leaderMarkers).blue?.present || [], '#06b6d4', false, `leader-${activeSquad.leader}`)}
-                                {renderMarkersForTeam('red', getFloorData(squadRoutes.leaderMarkers).red?.present || [], '#06b6d4', false, `leader-${activeSquad.leader}`)}
-                            </React.Fragment>
-                        )}
-
-                        {visibleSharedPlan && (
-                            <React.Fragment key="shared-plan-markers">
-                                {renderMarkersForTeam('blue', getFloorData(visibleSharedPlan).blue?.present || [], '#d946ef', false, 'shared')}
-                                {renderMarkersForTeam('red', getFloorData(visibleSharedPlan).red?.present || [], '#d946ef', false, 'shared')}
-                            </React.Fragment>
-                        )}
-
-                        {/* Co-op Revision Proposal preview overlay */}
-                        {previewRevisionId && (() => {
-                            const activeRev = squadRevisions.find(r => r.id === previewRevisionId);
-                            if (!activeRev) return null;
-                            const floorFd = getFloorData(activeRev.markers);
-                            return (
-                                <React.Fragment key={`preview-revision-${previewRevisionId}`}>
-                                    {renderMarkersForTeam('blue', floorFd.blue?.present || [], '#f59e0b', false, `rev-${activeRev.from}-${previewRevisionId}`)}
-                                    {renderMarkersForTeam('red', floorFd.red?.present || [], '#f59e0b', false, `rev-${activeRev.from}-${previewRevisionId}`)}
-                                </React.Fragment>
-                            );
-                        })()}
+                        {planLayers.map(layer => TEAMS.map(team => (
+                            <React.Fragment key={`${layer.id}-${team}`}>{renderMarkersForTeam(team, getFloorData(layer.plan)[team].present, layer.color, false, layer.id, layer.author)}</React.Fragment>
+                        )))}
 
                         {/* Personal Live Drawing Markers (interactive on dbclick) */}
-                        <React.Fragment key="personal-blue-markers">
-                            {renderMarkersForTeam('blue', floorData.blue?.present || [], undefined, true, 'personal')}
-                        </React.Fragment>
-                        <React.Fragment key="personal-red-markers">
-                            {renderMarkersForTeam('red', floorData.red?.present || [], undefined, true, 'personal')}
-                        </React.Fragment>
+                        {TEAMS.map(team => <React.Fragment key={team}>{renderMarkersForTeam(team, floorData[team].present, undefined, true, 'personal')}</React.Fragment>)}
                     </div>
 
                     {interactive && (
@@ -2641,7 +2612,7 @@ export const TacticalBlueprint = ({
             )}
 
             {/* Main Map Canvas Display */}
-            <div className="relative group bg-[#000810] border border-white/10 rounded-[1.5rem] md:rounded-[2rem] overflow-hidden aspect-[4/3] md:aspect-video w-full shadow-[0_12px_40px_rgba(0,0,0,0.8)] overscroll-contain">
+            <div className="relative group bg-[#000810]/40 border border-white/10 rounded-[1.5rem] md:rounded-[2rem] overflow-hidden aspect-[4/3] md:aspect-video w-full shadow-[0_12px_40px_rgba(0,0,0,0.8)]">
                 {renderMapArea(false)}
                 {sharedPlanBar && <div className="absolute bottom-3 left-3 z-30">{sharedPlanBar}</div>}
 
@@ -2670,10 +2641,10 @@ export const TacticalBlueprint = ({
                 </div>
 
                 {/* Bottom Left Subtle Guide Pill */}
-                <div className="absolute bottom-3 left-3 z-20 pointer-events-none opacity-60 group-hover:opacity-100 transition-opacity">
+                <div className="hidden md:block absolute bottom-3 left-3 z-20 pointer-events-none opacity-60 group-hover:opacity-100 transition-opacity">
                     <div className="bg-black/75 backdrop-blur-md border border-white/10 rounded-lg px-2.5 py-1 text-[9px] font-mono text-white/70 flex items-center gap-1.5 shadow-md">
                         <span className="text-red-400">⚡</span>
-                        <span>{language === 'de' ? 'Scrollrad: Zoomen • Ziehen: Bewegen' : 'Scroll: zoom • Drag: move'}</span>
+                        <span>{language === 'de' ? 'Scrollrad auf der Karte: Zoomen • Ziehen: Bewegen' : 'Scroll on the map: zoom • Drag: move'}</span>
                     </div>
                 </div>
             </div>
@@ -2836,8 +2807,17 @@ export const TacticalBlueprint = ({
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
 
                                 <div className="flex bg-black/50 rounded-lg p-1 border border-white/10 shrink-0">
-                                    <button onClick={() => { setActiveTeam('blue'); saveUserPreferences({ activeTeam: 'blue' }); }} className={`px-3 py-1 text-[10px] font-black uppercase rounded-md transition-colors ${activeTeam === 'blue' ? 'bg-blue-600 text-white' : 'text-white/40 hover:text-white'}`}>Blue</button>
-                                    <button onClick={() => { setActiveTeam('red'); saveUserPreferences({ activeTeam: 'red' }); }} className={`px-3 py-1 text-[10px] font-black uppercase rounded-md transition-colors ${activeTeam === 'red' ? 'bg-red-600 text-white' : 'text-white/40 hover:text-white'}`}>Red</button>
+                                    {TEAMS.map(team => (
+                                        <button
+                                            key={team}
+                                            onClick={() => chooseTeam(team)}
+                                            aria-pressed={activeTeam === team}
+                                            className={`px-3 py-1 text-[10px] font-black uppercase rounded-md transition-colors ${activeTeam === team ? TEAM_BUTTONS[team] : 'text-white/40 hover:text-white'}`}
+                                            title={`${team === 'gold' ? say('Gold: gesamtes Team', 'Gold: entire team') : `Team ${TEAM_NAMES[team]}`} (${team[0].toUpperCase()})`}
+                                        >
+                                            {TEAM_NAMES[team]}
+                                        </button>
+                                    ))}
                                 </div>
                             </>
                         )}
@@ -2914,24 +2894,12 @@ export const TacticalBlueprint = ({
                             <>
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
 
-                                {[
-                                    { id: 'pan', icon: Hand, color: 'text-white', label: 'Pan (Hold Middle Mouse)' },
-                                    { id: 'move', icon: MapPin, color: 'text-green-500', label: 'Set Waypoint' },
-                                    { id: 'breach', icon: Target, color: 'text-red-500', label: 'Breach / Entry' },
-                                    { id: 'hold', icon: Shield, color: 'text-blue-500', label: 'Secure / Hold' },
-                                    { id: 'suspect', icon: Skull, color: 'text-orange-500', label: 'Hostile Contact' },
-                                    { id: 'flashbang', icon: Flame, color: 'text-yellow-450', label: 'Flashbang Deployed' },
-                                    { id: 'door', icon: LogIn, color: 'text-purple-400', label: 'Breach / Clear Door' },
-                                    { id: 'sniper', icon: Eye, color: 'text-cyan-400', label: 'Sniper Overwatch' },
-                                    { id: 'heal', icon: HeartPulse, color: 'text-pink-500', label: 'Medic / First Aid' },
-                                    { id: 'smoke', icon: Wind, color: 'text-neutral-350', label: 'Smoke Deployed' },
-                                    { id: 'shield_riot', icon: ShieldAlert, color: 'text-amber-500', label: 'Riot Shield Cover' }
-                                ].map(m => (
+                                {PLANNER_TOOLS.map(m => (
                                     <button
                                         key={m.id}
                                         onClick={() => setActiveTool(m.id)}
                                         className={`flex items-center shrink-0 p-2.5 rounded-lg transition-all ${activeTool === m.id ? 'bg-white/15 border border-white/10 shadow-inner' : 'hover:bg-white/5'}`}
-                                        title={m.label}
+                                        title={`${m.label} (${m.key})`}
                                     >
                                         <m.icon size={16} className={m.color} />
                                     </button>
@@ -2939,11 +2907,11 @@ export const TacticalBlueprint = ({
 
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
 
-                                <button onClick={undo} disabled={!canUndo} className={`p-2.5 rounded-lg transition-all shrink-0 ${canUndo ? 'text-white hover:bg-white/10' : 'text-white/20 cursor-not-allowed'}`} title="Undo (Ctrl+Z)"><Undo size={16}/></button>
-                                <button onClick={redo} disabled={!canRedo} className={`p-2.5 rounded-lg transition-all shrink-0 ${canRedo ? 'text-white hover:bg-white/10' : 'text-white/20 cursor-not-allowed'}`} title="Redo (Ctrl+Y)"><Redo size={16}/></button>
+                                <button onClick={undo} disabled={!canUndo} className={`p-2.5 rounded-lg transition-all shrink-0 ${canUndo ? 'text-white hover:bg-white/10' : 'text-white/20 cursor-not-allowed'}`} title={`${say('Rückgängig', 'Undo')} (${undoKeys()})`}><Undo size={16}/></button>
+                                <button onClick={redo} disabled={!canRedo} className={`p-2.5 rounded-lg transition-all shrink-0 ${canRedo ? 'text-white hover:bg-white/10' : 'text-white/20 cursor-not-allowed'}`} title={`${say('Wiederholen', 'Redo')} (${redoKeys()})`}><Redo size={16}/></button>
 
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
-                                <button onClick={clearMarkers} className="p-2.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-all shrink-0" title="Clear entire route"><X size={16}/></button>
+                                <button onClick={clearMarkers} className="p-2.5 rounded-lg text-red-500 hover:bg-red-500/10 transition-all shrink-0" title={say(`Alles von Team ${TEAM_NAMES[activeTeam]} auf dieser Etage löschen`, `Clear team ${TEAM_NAMES[activeTeam]} on this floor`)}><X size={16}/></button>
                             </>
                         )}
                     </div>
@@ -3728,15 +3696,15 @@ export const TacticalBlueprint = ({
                     {sharedPlanBar && <div className="absolute bottom-20 left-6 z-[110]">{sharedPlanBar}</div>}
 
                     {/* Active Layer Info Overlay - Positioned cleanly in bottom-left */}
-                    {Boolean(activeSquad) && (showLeaderPlan || visibleProposals.length > 0) && (
-                        <div className="absolute bottom-6 left-6 bg-black/90 backdrop-blur-md border border-indigo-500/40 rounded-full px-4 py-2 flex items-center gap-2.5 z-[110] shadow-[0_4px_25px_rgba(99,102,241,0.2)] animate-slideIn pointer-events-auto">
-                            <span className="relative flex h-2 w-2">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 bg-indigo-400"></span>
-                                <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-500"></span>
-                            </span>
-                            <span className="text-[9px] font-bold text-white uppercase tracking-widest font-mono">
-                                Co-Planning: {(showLeaderPlan ? 1 : 0) + visibleProposals.length} Layers Active
-                            </span>
+                    {planLayers.length > 0 && (
+                        <div className="absolute bottom-6 left-6 max-w-[calc(100vw-7rem)] bg-black/90 border border-white/15 rounded-2xl px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 z-[110] shadow-xl animate-slideIn pointer-events-auto text-[10px] font-bold text-white">
+                            {planLayers.map(layer => (
+                                <span key={layer.id} className="flex items-center gap-1.5">
+                                    <span className="px-1 rounded-full text-[9px] leading-4 font-black text-black" style={{ backgroundColor: layer.color }}>{layer.author.slice(0, 2).toUpperCase()}</span>
+                                    {layer.author}
+                                </span>
+                            ))}
+                            <span className="text-white/60 font-normal">{say('Ring = Spieler, Symbol = Team', 'Ring = player, icon = team')}</span>
                         </div>
                     )}
 
@@ -3753,25 +3721,34 @@ export const TacticalBlueprint = ({
                         <button 
                             onClick={() => { mapView.reset(); }} 
                             className="w-12 h-12 flex items-center justify-center bg-black/85 backdrop-blur border border-white/20 rounded-full text-white font-black text-xs shadow-xl hover:bg-white/10 active:scale-95 transition-all"
-                            title="Reset zoom & view"
+                            title={`${say('Ganze Karte zeigen', 'Fit map')} (F)`}
                         >
-                            R
+                            1:1
                         </button>
                         <button 
                             onClick={() => mapView.zoomBy(1.4)} 
                             className="w-12 h-12 flex items-center justify-center bg-black/85 backdrop-blur border border-white/20 rounded-full text-white shadow-xl hover:bg-white/10 active:scale-95 transition-all"
-                            title="Zoom in"
+                            title="Zoom (+)"
                         >
                             <ZoomIn size={18} />
                         </button>
                         <button 
                             onClick={() => mapView.zoomBy(1 / 1.4)} 
                             className="w-12 h-12 flex items-center justify-center bg-black/85 backdrop-blur border border-white/20 rounded-full text-white shadow-xl hover:bg-white/10 active:scale-95 transition-all"
-                            title="Verkleinern"
+                            title="Zoom (−)"
                         >
                             <ZoomOut size={18} />
                         </button>
+                        <button
+                            onClick={() => setIsShortcutsOpen(!isShortcutsOpen)}
+                            aria-expanded={isShortcutsOpen}
+                            className="hidden md:flex w-12 h-12 items-center justify-center bg-black/85 border border-white/20 rounded-full text-white shadow-xl hover:bg-white/10 active:scale-95 transition-all"
+                            title={`${say('Tastenkürzel', 'Keyboard shortcuts')} (?)`}
+                        >
+                            <Keyboard size={18} />
+                        </button>
                     </div>
+                    {isShortcutsOpen && <PlannerShortcuts tools={PLANNER_TOOLS} onClose={() => setIsShortcutsOpen(false)} />}
                 </div>
             )}
 

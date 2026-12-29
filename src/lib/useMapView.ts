@@ -9,6 +9,7 @@ interface View {
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 5;
 const EASE_MS = 90;
+const WHEEL_PAUSE_MS = 250;
 /** This much of the map always stays inside the frame. */
 const KEEP_VISIBLE = 120;
 const EDGE = 12;
@@ -180,11 +181,27 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
     const box = isFullscreen ? fullRef.current : previewRef.current;
     if (!box) return;
 
+    const isOverMap = (e: WheelEvent) => {
+      const rect = box.querySelector('[data-blueprint-canvas]')?.getBoundingClientRect();
+      return Boolean(rect && box.contains(e.target as Node)
+        && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom);
+    };
+
+    // One turn of the wheel or swipe on the trackpad does one thing: if it began beside the map, it scrolls the page
+    // until it pauses, even when the map slides under the mouse meanwhile.
+    let lastWheel = -Infinity;
+    let isZooming = false;
+    const onAnyWheel = (e: WheelEvent) => {
+      if (e.timeStamp - lastWheel > WHEEL_PAUSE_MS) isZooming = isOverMap(e);
+      lastWheel = e.timeStamp;
+    };
+
     const onWheel = (e: WheelEvent) => {
       if ((e.target as Element).closest?.('[data-map-popup]')) {
         e.stopPropagation();
         return;
       }
+      if (!isFullscreen && !(isZooming && isOverMap(e))) return;
       e.preventDefault();
       e.stopPropagation();
       const pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
@@ -205,6 +222,7 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
       if (!isTouch) view.zoomTo(startScale * scale, clientX, clientY);
     };
 
+    window.addEventListener('wheel', onAnyWheel, { passive: true, capture: true });
     box.addEventListener('wheel', onWheel, { passive: false });
     box.addEventListener('gesturestart', onGestureStart, { passive: false });
     box.addEventListener('gesturechange', onGestureChange, { passive: false });
@@ -212,6 +230,7 @@ export function useMapView(fullRef: RefObject<HTMLElement | null>, previewRef: R
     box.addEventListener('load', view.apply, true);
     window.addEventListener('resize', view.apply);
     return () => {
+      window.removeEventListener('wheel', onAnyWheel, true);
       box.removeEventListener('wheel', onWheel);
       box.removeEventListener('gesturestart', onGestureStart);
       box.removeEventListener('gesturechange', onGestureChange);

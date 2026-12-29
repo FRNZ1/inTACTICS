@@ -1,3 +1,4 @@
+import { TEAMS } from './plan';
 import { RON_PLANS } from '../data/Maps/ron_plans.js';
 
 type Fit = [number, number, number, number];
@@ -98,7 +99,7 @@ export function moveOldDrawings(map: any, drawings: Record<string, any>): Record
     const there = moved[target];
     if (!there) moved[target] = floorData;
     else {
-      for (const team of ['blue', 'red']) {
+      for (const team of TEAMS) {
         const both = [...(there[team]?.present || []), ...((floorData as any)?.[team]?.present || [])];
         moved[target] = { ...moved[target], [team]: { past: [], present: both, future: [] } };
       }
