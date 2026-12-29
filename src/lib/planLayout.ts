@@ -1,4 +1,4 @@
-import { TEAMS } from './plan';
+import { presentOf, TEAMS, type Markers } from './plan';
 import { RON_PLANS } from '../data/Maps/ron_plans.js';
 
 type Fit = [number, number, number, number];
@@ -60,54 +60,112 @@ export interface PlanView {
   /** Position in the picture shown to stored position. */
   toStored: (x: number, y: number) => { x: number; y: number };
   note: 'missing' | 'noOriginal' | null;
-  /** Name under which positions made for this picture only are kept in planPos of an object. */
+  /** Name under which positions and drawings of this plan are kept. Blue1 and Blue2 share those of Blue1. */
   positionKey: string;
+  /** Shared Blue position to the picture shown and back. Blue2 shows the same building in a smaller scale. */
+  fromShared: (x: number, y: number) => Point;
+  toShared: (x: number, y: number) => Point;
+  /** From the time when Blue2 kept positions of its own. */
+  oldBlue2ToShared: (x: number, y: number) => Point;
   /**
-   * Plan A and Plan B carry the position of an object for all plans. Other plans often show more of the area, so an
-   * object moved there is moved there only and otherwise keeps following Plan A.
+   * Plan A and Plan B carry the position of an object for all plans. The Blue plans often show more of the area, so
+   * an object moved there is moved there only and otherwise keeps following Plan A.
    */
   isSeparate: boolean;
 }
 
+interface Point { x: number; y: number }
+
+const BLUE1 = 'Plan Blue1';
+const BLUE2 = 'Plan Blue2';
+const round = (value: number) => Math.round(value * 100) / 100;
+const inside = ({ x, y }: Point) => ({ x: Math.max(0, Math.min(100, x)), y: Math.max(0, Math.min(100, y)) });
+const same = (x: number, y: number) => ({ x, y });
+const apply = ([sx, tx, sy, ty]: Fit) => (x: number, y: number) => ({ x: round(x * sx + tx), y: round(y * sy + ty) });
+const invert = ([sx, tx, sy, ty]: Fit): Fit => [1 / sx, -tx / sx, 1 / sy, -ty / sy];
+/** First a, then b. */
+const chain = (a: Fit, b: Fit): Fit => [a[0] * b[0], a[1] * b[0] + b[1], a[2] * b[2], a[3] * b[2] + b[3]];
+
+/** How the picture of Blue2 lies compared to Blue1. Null: it shows something else, so nothing can be shared. */
+function getBlueFit(map: any, floor: any): Fit | null {
+  const plan = map?.id ? plansOf(map.id)?.[floor?.name] : undefined;
+  const shown = floor?.planUrls?.[BLUE2];
+  if (!plan?.blue2 || shown !== plan.blue2.url || !plan.blue1.fit) return [1, 0, 1, 0];
+  return plan.blue2.fit && chain(invert(plan.blue1.fit), plan.blue2.fit);
+}
+
 /** Where an object stands on the plan shown, or null when it has no place there. */
-export function getShownPosition(item: any, view: PlanView): { x: number; y: number } | null {
-  const own = item?.planPos?.[view.positionKey];
-  if (own && (view.isSeparate || !view.hasPositions)) return { x: own.x, y: own.y };
-  return view.hasPositions ? view.toPlan(Number(item?.x), Number(item?.y)) : null;
+export function getShownPosition(item: any, view: PlanView): Point | null {
+  if (view.isSeparate || !view.hasPositions) {
+    const old = view.positionKey === BLUE1 && item?.planPos?.[BLUE2];
+    const own = item?.planPos?.[view.positionKey] || (old && view.oldBlue2ToShared(old.x, old.y));
+    if (own) return inside(view.fromShared(own.x, own.y));
+  }
+  return view.hasPositions ? inside(view.toPlan(Number(item?.x), Number(item?.y))) : null;
 }
 
 /** What to store when an object is put at a position of the plan shown. */
 export function placeOnPlan(item: any, view: PlanView, x: number, y: number) {
   if (!view.isSeparate && view.hasPositions) return view.toStored(x, y);
-  return { planPos: { ...(item?.planPos || {}), [view.positionKey]: { x, y } } };
+  return { planPos: { ...forgetPosition(item, view), [view.positionKey]: view.toShared(x, y) } };
 }
 
-const clamp = (value: number) => Math.max(2, Math.min(98, value));
-const same = (x: number, y: number) => ({ x, y });
+/** planPos of an object without the position on the plan shown. */
+export function forgetPosition(item: any, view: PlanView): Record<string, Point> {
+  const planPos = { ...(item?.planPos || {}) };
+  delete planPos[view.positionKey];
+  if (view.positionKey === BLUE1) delete planPos[BLUE2];
+  return planPos;
+}
+
+/** Name under which the drawings of a plan are kept. */
+export const getPlanKey = (map: any, floor: any, planName: string) =>
+  planName === BLUE2 && getBlueFit(map, floor) ? BLUE1 : planName;
 
 export function getPlanView(map: any, floor: any, planName: string, shownUrl: string): PlanView {
   const plan = map?.id ? plansOf(map.id)?.[floor?.name] : undefined;
   const key = KEYS[planName];
   const isBlue = key === 'blue1' || key === 'blue2';
-  // Without a picture of its own, Blue2 shows Blue1 and shares its positions.
-  const blue1Url = plan?.blue1.url || floor?.planUrls?.['Plan Blue1'];
-  const positionKey = key === 'blue2' && blue1Url && shownUrl === (floor?.planUrls?.['Plan Blue1'] || blue1Url) ? 'Plan Blue1' : planName;
-  const base = { positionKey, isSeparate: key !== 'a' && key !== 'b' };
+  const blue2Fit = getBlueFit(map, floor);
+  const blueFit = key === 'blue2' ? blue2Fit : ([1, 0, 1, 0] as Fit);
+  const base = {
+    positionKey: getPlanKey(map, floor, planName),
+    isSeparate: key !== 'a' && key !== 'b',
+    fromShared: blueFit ? apply(blueFit) : same,
+    toShared: blueFit ? apply(invert(blueFit)) : same,
+    oldBlue2ToShared: blue2Fit ? apply(invert(blue2Fit)) : same,
+  };
   // The shown picture decides, because Blue2 falls back to Blue1 on floors without a blueprint.
   const entry = plan && [key && plan[key], plan.blue1].find((candidate) => candidate && candidate.url === shownUrl);
   if (!plan || !entry) return { ...base, hasPositions: true, toPlan: same, toStored: same, note: null };
 
   const note = isBlue ? null : plan.noOriginal ? 'noOriginal' : plan.missing ? 'missing' : null;
   if (!entry.fit) return { ...base, hasPositions: false, toPlan: same, toStored: same, note };
-  const [sx, tx, sy, ty] = entry.fit;
-  const round = (value: number) => Math.round(clamp(value) * 100) / 100;
-  return {
-    ...base,
-    hasPositions: true,
-    toPlan: (x, y) => ({ x: round(x * sx + tx), y: round(y * sy + ty) }),
-    toStored: (x, y) => ({ x: round((x - tx) / sx), y: round((y - ty) / sy) }),
-    note,
-  };
+  // Stored positions may lie outside of 0 to 100: Plan A can show a place that other plans do not reach.
+  return { ...base, hasPositions: true, toPlan: apply(entry.fit), toStored: apply(invert(entry.fit)), note };
+}
+
+/** Blue1 and Blue2 were drawn on separately before. Puts drawings and object positions of Blue2 to those of Blue1. */
+export function joinBluePlans(map: any, drawings: Markers): Markers;
+export function joinBluePlans(map: any, drawings: Markers | null | undefined): Markers | null | undefined;
+export function joinBluePlans(map: any, drawings: Markers | null | undefined) {
+  if (!drawings || !Object.keys(drawings).some((key) => key.startsWith(`${BLUE2}_`))) return drawings;
+  const joined: Markers = {};
+  const later: [string, any, Fit][] = [];
+  for (const [key, floorData] of Object.entries(drawings)) {
+    const index = key.startsWith(`${BLUE2}_`) ? key.slice(BLUE2.length + 1) : null;
+    const fit = index === null ? null : getBlueFit(map, map?.blueprints?.[Number(index)]);
+    if (fit) later.push([`${BLUE1}_${index}`, floorData, invert(fit)]);
+    else joined[key] = floorData;
+  }
+  for (const [key, floorData, fit] of later) {
+    const there = joined[key];
+    joined[key] = Object.fromEntries(TEAMS.map((team) => {
+      const moved = presentOf(floorData, team).map((point) => ({ ...point, ...apply(fit)(point.x, point.y) }));
+      return [team, { past: [], present: [...presentOf(there, team), ...moved], future: [] }];
+    }));
+  }
+  return joined;
 }
 
 /** Own drawings belong to the picture they were made on, so they move along with it. Runs once per map. */

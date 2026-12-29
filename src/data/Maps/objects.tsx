@@ -13,7 +13,7 @@ import { type Squad, getUserSquads, saveSquadRoute, getSquadRoutes, squadIdentit
 import { notifySquadsChanged, say } from '../../lib/squadCloud';
 import { useSquads } from '../../lib/useSquads';
 import { useMapView } from '../../lib/useMapView';
-import { arrangePlans, getPlanView, getShownPosition, moveOldDrawings, placeOnPlan, type PlanView } from '../../lib/planLayout';
+import { arrangePlans, forgetPosition, getPlanKey, getPlanView, getShownPosition, joinBluePlans, moveOldDrawings, placeOnPlan, type PlanView } from '../../lib/planLayout';
 import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
 import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
@@ -871,10 +871,12 @@ export const TacticalBlueprint = ({
         }
     };
 
+    const joinBlue = (plan: Markers | null | undefined): Markers => joinBluePlans({ ...map, blueprints }, plan || {});
+
     const readOwnPlan = (squad: any): Markers => {
-        if (!squad) return readDraft();
+        if (!squad) return joinBlue(readDraft());
         const routes = getSquadRoutes(squad.id, map.id);
-        return (squad.leader === squadName ? routes.leaderMarkers : routes.proposals?.[squadName as string]) || {};
+        return joinBlue(squad.leader === squadName ? routes.leaderMarkers : routes.proposals?.[squadName as string]);
     };
 
     /** Which plan is on the canvas: squad, map and player. */
@@ -923,7 +925,7 @@ export const TacticalBlueprint = ({
         });
         if (!confirmed) return;
         setEditingTeammatePlanName(operator);
-        setMarkersData(JSON.parse(JSON.stringify(plan || {})));
+        setMarkersData(JSON.parse(JSON.stringify(joinBlue(plan))));
     };
 
     const stopEditingCopy = () => {
@@ -966,7 +968,7 @@ export const TacticalBlueprint = ({
             variant: 'warning'
         })) return;
         setEditingTeammatePlanName(null);
-        setMarkersData(sharedPlan);
+        setMarkersData(joinBlue(sharedPlan));
         closeSharedPlan();
     };
 
@@ -993,7 +995,7 @@ export const TacticalBlueprint = ({
         notifySquadsChanged();
     }, [markersData]);
 
-    const currentFloorKey = `${activePlan}_${activeFloor}`;
+    const currentFloorKey = `${getPlanKey(map, blueprints[activeFloor] || blueprints[0], activePlan)}_${activeFloor}`;
 
     const getFloorData = (data): Record<Team, { past: any[]; present: any[]; future: any[] }> => {
         const fd = data[currentFloorKey];
@@ -1140,7 +1142,7 @@ export const TacticalBlueprint = ({
 
         if (!isFullscreen || activeTool === 'pan') return;
 
-        const newMarker = { id: Date.now(), x, y, type: activeTool };
+        const newMarker = { id: Date.now(), ...(planViewRef.current?.toShared(x, y) || { x, y }), type: activeTool };
         editTeam(activeTeam, present => [...present, newMarker]);
     };
 
@@ -1265,9 +1267,12 @@ export const TacticalBlueprint = ({
     };
 
     // --- VECTOR DRAWINGS (WITH STROKE PROTECTION & MULTI-USER MARKERS) ---
+    /** Drawings are kept once for both Blue plans, so Blue2 needs them in its own scale. */
+    const toShownMarker = (m: any) => ({ ...m, ...planViewRef.current?.fromShared(m.x, m.y) });
+
     const renderTeamLines = (team: Team, markers, customColorHex?: string, opName?: string) => {
         let lastNode = null;
-        return markers.map((m, i) => {
+        return markers.map(toShownMarker).map((m, i) => {
             if (m.type === 'suspect') { lastNode = null; return null; }
 
             const current = m;
@@ -1290,7 +1295,7 @@ export const TacticalBlueprint = ({
     const renderMarkersForTeam = (team: Team, markers, customColorHex?: string, isInteractive = true, opName?: string, author?: string) => {
         // The name stands once per route, at its start.
         const labelIndex = Math.max(0, markers.findIndex(m => m.type !== 'suspect'));
-        return markers.map((m, mIdx) => {
+        return markers.map(toShownMarker).map((m, mIdx) => {
             const isPin = m.type === 'move' && !author;
             return (
                 <div
@@ -1318,7 +1323,7 @@ export const TacticalBlueprint = ({
                         const isFirstMove = !hasDraggedMarkerRef.current;
                         if (isFirstMove && newX === m.x && newY === m.y) return;
                         hasDraggedMarkerRef.current = true;
-                        const place = (present: any[]) => present.map(item => item.id === m.id ? { ...item, x: newX, y: newY } : item);
+                        const place = (present: any[]) => present.map(item => item.id === m.id ? { ...item, ...(planViewRef.current?.toShared(newX, newY) || { x: newX, y: newY }) } : item);
                         // The whole drag is one step for undo.
                         if (isFirstMove) editTeam(team, place);
                         else updateTeam(team, td => ({ ...td, present: place(td.present) }));
@@ -1401,7 +1406,7 @@ export const TacticalBlueprint = ({
     if (visibleSharedPlan) planLayers.push({ id: 'shared', author: say('Geteilt', 'Shared'), color: '#d946ef', plan: visibleSharedPlan });
     const previewedRevision = previewRevisionId && squadRevisions.find(r => r.id === previewRevisionId);
     if (previewedRevision) planLayers.push({ id: `rev-${previewRevisionId}`, author: previewedRevision.from, color: '#ffffff', plan: previewedRevision.markers });
-    const shownLayers = isFullscreen && arePlansHidden ? [] : planLayers;
+    const shownLayers = isFullscreen && arePlansHidden ? [] : planLayers.map(layer => ({ ...layer, plan: joinBlue(layer.plan) }));
 
 
     // --- FLOOR ITEMS FOR ACTIVE FLOOR ---
@@ -1535,16 +1540,13 @@ export const TacticalBlueprint = ({
 
     /** For the superadmin: an object that was moved on this plan only can go back to following Plan A. */
     const renderOwnPosition = (item: any) => {
-        if (!isSuperadmin || !planView.isSeparate || !item?.raw?.planPos?.[planView.positionKey]) return null;
+        if (!isSuperadmin || !planView.isSeparate || Object.keys(forgetPosition(item?.raw, planView)).length === Object.keys(item?.raw?.planPos || {}).length) return null;
         return (
             <div className="flex items-center justify-between gap-3 p-2 rounded-lg bg-white/5 border border-white/10 text-xs text-white/80 text-left">
-                <span>{say(`Eigene Position auf ${planView.positionKey}`, `Own position on ${planView.positionKey}`)}</span>
+                <span>{planView.positionKey === 'Plan Blue1' ? say('Eigene Position auf Blue1 und Blue2', 'Own position on Blue1 and Blue2') : say(`Eigene Position auf ${planView.positionKey}`, `Own position on ${planView.positionKey}`)}</span>
                 <button
                     type="button"
-                    onClick={() => changeObject({ type: item.itemType, poiType: item.poiType, id: item.rawId, name: item.name }, it => {
-                        const { [planView.positionKey]: _, ...planPos } = it.planPos || {};
-                        return { planPos };
-                    })}
+                    onClick={() => changeObject({ type: item.itemType, poiType: item.poiType, id: item.rawId, name: item.name }, it => ({ planPos: forgetPosition(it, planView) }))}
                     className="shrink-0 px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-white font-bold cursor-pointer"
                 >
                     {say('Wie Plan A', 'Same as Plan A')}

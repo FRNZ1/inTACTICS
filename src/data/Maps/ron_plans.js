@@ -368,7 +368,7 @@ export const RON_PLANS = {
    "a": {"url": "https://readyornot.wiki.gg/images/Yacht_map.png#crop=79,22,97,79", "fit": [2.7068, -85.1852, 1.1001, -3.0912]},
    "b": {"url": "https://readyornot.wiki.gg/images/Yacht_map.png", "fit": [0.4872, 63.6667, 0.6271, 20.238]},
    "blue1": {"url": "https://readyormaps.com/maps/22_Seraglio/Seraglio_engineering_deck.webp", "fit": [1, 0, 1, 0]},
-   "blue2": {"url": "https://images.steamusercontent.com/ugc/12180376477213465272/A5505CC9ECED0B7EE8CC101C58AD7030EC3317BA/", "fit": null},
+   "blue2": {"url": "https://images.steamusercontent.com/ugc/12180376477213465272/A5505CC9ECED0B7EE8CC101C58AD7030EC3317BA/", "fit": [0.692, 15.35, 1.518, -6.3]},
   },
   "Middle Deck": {
    "a": {"url": "https://readyornot.wiki.gg/images/Yacht_map.png#crop=45.5,22,63.5,78", "fit": [2.4937, -73.6877, 1.1198, -5.825]},
@@ -409,7 +409,7 @@ export const RON_PLANS = {
    "a": {"url": "https://readyornot.wiki.gg/images/BriefingMedia_Island_First_Floor_Map.png#crop=4,8,97,87", "fit": [1.0789, -4.9702, 1.2947, -11.1003]},
    "b": {"url": "https://readyornot.wiki.gg/images/BriefingMedia_Island_First_Floor_Map.png", "fit": [1.0034, -0.6223, 1.0228, -0.7692]},
    "blue1": {"url": "https://readyormaps.com/maps/24_elysian/elysian_ground.webp", "fit": [1, 0, 1, 0]},
-   "blue2": {"url": "https://images.steamusercontent.com/ugc/9454800333262297318/B5CB8D3FBAC2C282A4D7BAB96426DD8A9BFB00C8/", "fit": null},
+   "blue2": {"url": "https://images.steamusercontent.com/ugc/9454800333262297318/B5CB8D3FBAC2C282A4D7BAB96426DD8A9BFB00C8/", "fit": [1.11, -6.2, 1.67, -46.1]},
   },
   "First Floor": {
    "a": {"url": "https://readyornot.wiki.gg/images/BriefingMedia_Island_Second_Floor_Map.png#crop=15,10,86,88", "fit": [1.443, -22.4903, 1.2645, -11.1616]},
@@ -465,7 +465,7 @@ export const RON_PLANS = {
    "a": {"url": "https://readyormaps.com/maps/28_bank/bank_vault.webp", "fit": [1, 0, 1, 0]},
    "b": {"url": "https://readyormaps.com/maps/28_bank/bank_vault.webp", "fit": [1, 0, 1, 0]},
    "blue1": {"url": "https://readyormaps.com/maps/28_bank/bank_vault.webp", "fit": [1, 0, 1, 0]},
-   "blue2": {"url": "https://images.steamusercontent.com/ugc/17454572298529265774/B46CBFDE144817F9D15A2F709F183BC6CFC5D5A2/", "fit": null},
+   "blue2": {"url": "https://images.steamusercontent.com/ugc/17454572298529265774/B46CBFDE144817F9D15A2F709F183BC6CFC5D5A2/", "fit": [1.137, -11, 1.39, -12.1]},
    "noOriginal": true,
   },
   "First Floor": {
@@ -480,7 +480,7 @@ export const RON_PLANS = {
    "a": {"url": "https://readyornot.wiki.gg/images/ANewAmericaMapFloor1.png", "fit": [1.3301, -18.8998, 1.0677, -3.5263]},
    "b": {"url": "https://readyornot.wiki.gg/images/ANewAmericaMapFloor1.png", "fit": [1.3301, -18.8998, 1.0677, -3.5263]},
    "blue1": {"url": "https://readyormaps.com/maps/29_city_hall/city_hall_19th.webp", "fit": [1, 0, 1, 0]},
-   "blue2": {"url": "https://images.steamusercontent.com/ugc/12558741198304336643/E6B7F19E839DCA38CF78696CFECCB3CB0BB41ACB/", "fit": null},
+   "blue2": {"url": "https://images.steamusercontent.com/ugc/12558741198304336643/E6B7F19E839DCA38CF78696CFECCB3CB0BB41ACB/", "fit": [-0.833, 98.4, -0.86, 80.9]},
   },
   "20th Floor": {
    "a": {"url": "https://readyornot.wiki.gg/images/ANewAmericaMapFloor2.png", "fit": [1.3167, -19.2378, 1.0821, -3.7594]},
