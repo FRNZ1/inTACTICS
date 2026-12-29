@@ -6,6 +6,26 @@ import type { PubgWeaponData, PubgWeaponSkin } from './pubg_weapons_skins';
  */
 export const PUBG_EXTRA_ITEMS: PubgWeaponData[] = [
   {
+    "id": "pubg_rpd",
+    "game": "pubg",
+    "category": "primary",
+    "pubgCategory": "LMG",
+    "type": "LMG",
+    "name": "RPD",
+    "caliber": "7.62mm",
+    "capacity": "–",
+    "image": "",
+    "desc": "Light machine gun for 7.62 mm ammunition, in the game since update 42.3.",
+    "desc_de": "Leichtes Maschinengewehr für 7,62-mm-Munition, seit Update 42.3 im Spiel.",
+    "tactical": "Lie down or crouch to keep long bursts under control.",
+    "tactical_de": "Leg dich hin oder geh in die Hocke, dann bleiben lange Feuerstöße ruhiger.",
+    "maps": [],
+    "damage": 0,
+    "fireRate": 750,
+    "noStats": true,
+    "skins": []
+  },
+  {
     "id": "pubg_stungun",
     "game": "pubg",
     "category": "secondary",

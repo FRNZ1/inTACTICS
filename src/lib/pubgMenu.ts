@@ -20,7 +20,7 @@ export const PUBG_LOCATIONS = [
 
 export const PUBG_MAP_SIZES = ['8x8 km', '6x6 km', '4x4 km', '3x3 km', '2x2 km', '1x1 km'];
 
-export const PUBG_MAP_NAMES = ['Erangel', 'Miramar', 'Sanhok', 'Vikendi', 'Taego', 'Deston', 'Rondo', 'Haven'];
+export const PUBG_MAP_NAMES = ['Erangel', 'Miramar', 'Sanhok', 'Vikendi', 'Taego', 'Deston', 'Rondo', 'Karakin', 'Paramo', 'Haven'];
 
 export const pubgSizeMenu = (lang: Language): MenuEntry[] => [
   { id: 'ALL', label: lang === 'de' ? 'Alle Größen' : 'All sizes' },

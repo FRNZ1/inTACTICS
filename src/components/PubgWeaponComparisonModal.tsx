@@ -56,8 +56,8 @@ export const PubgWeaponComparisonModal: React.FC<PubgWeaponComparisonModalProps>
   const dpsDiff = dpsA - dpsB;
 
   // Common maps
-  const mapsA = weaponA.maps || ['Erangel'];
-  const mapsB = weaponB.maps || ['Erangel'];
+  const mapsA = weaponA.maps || [];
+  const mapsB = weaponB.maps || [];
   const sharedMaps = mapsA.filter((m: string) => mapsB.includes(m));
 
   return (

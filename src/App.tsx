@@ -97,6 +97,10 @@ import { LegalDialog } from "./components/LegalDialog";
 import { LegalLinks, TrademarkNotice } from "./components/FooterLegal";
 import { decodePlan } from "./lib/plan";
 import { getStoredAccountsSync, saveStoredAccountsSync, initPermanentAccountsVault } from "./lib/accountPersistence";
+import { ALL_SPAWN_MAPS, getSpawn, isSpecialFor, spawnLabels, withSpawnMaps } from "./lib/pubgSpawns";
+import { describeSetup, estimatedFrom, type WeaponSetup } from "./lib/gunsmith";
+import { canUseGearCloud, pushGear, watchGear } from "./lib/accountCloud";
+import { LoadoutPresets, type LoadoutPreset } from "./components/LoadoutPresets";
 import { sortWeapons, getWeaponStats, WeaponSortOption } from "./lib/weaponStats";
 import { WeaponSortDropdown } from "./components/WeaponSortDropdown";
 import { CustomizationLocker } from "./components/CustomizationLocker";
@@ -129,6 +133,7 @@ const getRankColor = (rank) => {
 };
 
 const PUBG_WEAPONS = COMPLETE_PUBG_WEAPONS;
+const BUILT_IN_PUBG_WEAPONS = new Map<string, any>(PUBG_WEAPONS.map(weapon => [weapon.id, weapon]));
 
 const SECOND_MAP_PLACEHOLDER = [
 ];
@@ -342,6 +347,34 @@ interface MapLoadoutAndVehiclesPreviewProps {
   onVehicleClick: (mapName: string) => void;
 }
 
+/** Tells above the list what is special about the chosen PUBG map. */
+const PubgSpawnSummary = ({ map, weapons, onOpen, language }: { map: string; weapons: any[]; onOpen: (weapon: any) => void; language: string }) => {
+  if (map === 'ALL') return null;
+  const de = language === 'de';
+  const guns = weapons.filter(w => w.maps?.includes(map) && !/^pubg_(gear|heal|att)_/.test(w.id));
+  const special = guns.filter(w => isSpecialFor(w, map));
+  const crates = guns.filter(w => getSpawn(w).kind === 'crate');
+  const isUnsure = special.some(w => getSpawn(w).isUnsure);
+  const row = (label: string, items: any[]) => items.length > 0 && (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-sm text-white/70">{label}</span>
+      {items.map(w => <button key={w.id} type="button" onClick={() => onOpen(w)} className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-sm font-semibold text-white cursor-pointer">{w.name}{getSpawn(w).isUnsure ? '*' : ''}</button>)}
+    </div>
+  );
+  return (
+    <section data-spawn-summary className="mb-6 p-4 md:p-5 rounded-2xl bg-black/50 border border-yellow-500/25 space-y-3 text-left">
+      <h3 className="text-base font-black text-white">{de ? `Waffen auf ${map}` : `Weapons on ${map}`}</h3>
+      {row(de ? 'Gibt es nicht überall:' : 'Not found everywhere:', special)}
+      {special.length === 0 && <p className="text-sm text-white/70">{de ? 'Hier findest du die Waffen, die es auf allen Karten gibt.' : 'Here you find the weapons that every map has.'}</p>}
+      {row(de ? 'Nur im Care Package:' : 'Care package only:', crates)}
+      <p className="text-xs text-white/60 leading-relaxed">
+        {de ? 'Stand Update 44.2 (Dezember 2026), normale Matches.' : 'As of update 44.2 (December 2026), normal matches.'}
+        {isUnsure && (de ? ' * Fundort nicht offiziell bestätigt.' : ' * Place not officially confirmed.')}
+      </p>
+    </section>
+  );
+};
+
 const MapLoadoutAndVehiclesPreview: React.FC<MapLoadoutAndVehiclesPreviewProps> = ({
   map,
   allWeapons,
@@ -349,7 +382,10 @@ const MapLoadoutAndVehiclesPreview: React.FC<MapLoadoutAndVehiclesPreviewProps> 
   onWeaponClick,
   onVehicleClick
 }) => {
-  const mapWeapons = allWeapons.filter(w => (w.maps && w.maps.includes(map.name)) || (map.name === 'Erangel' && !w.maps));
+  const { language } = useLanguage();
+  // What only this map has comes first, care package weapons last.
+  const rank = (w: any) => (isSpecialFor(w, map.name) ? 0 : getSpawn(w).kind === 'crate' ? 2 : 1);
+  const mapWeapons = allWeapons.filter(w => w.maps?.includes(map.name)).sort((x, y) => rank(x) - rank(y));
   const mapVehicles = allVehicles.filter(v => (v.maps && v.maps.includes(map.name)) || (map.name === 'Erangel' && !v.maps));
 
   return (
@@ -384,7 +420,9 @@ const MapLoadoutAndVehiclesPreview: React.FC<MapLoadoutAndVehiclesPreviewProps> 
                   )}
                   <div className="min-w-0 leading-tight">
                     <span className="font-bold text-[10px] text-white block truncate group-hover:text-yellow-400 transition-colors">{w.name}</span>
-                    <span className="text-[7px] text-white/35 font-mono block uppercase truncate">{w.pubgCategory || w.type}</span>
+                    <span className={`text-[9px] block truncate ${rank(w) === 0 ? 'text-yellow-300' : rank(w) === 2 ? 'text-sky-300' : 'text-white/50'}`}>
+                      {rank(w) === 0 ? (language === 'de' ? 'Nicht auf jeder Karte' : 'Not on every map') : rank(w) === 2 ? 'Care Package' : w.pubgCategory || w.type}
+                    </span>
                   </div>
                 </div>
               ))
@@ -1036,7 +1074,8 @@ export default function App() {
     }
     return m;
   });
-  const allPubgWeapons = deduplicateById(mergeWithCustomOverrides(PUBG_WEAPONS, customPubgWeapons)).filter(w => !deletedBaseWeaponIds.includes(w.id));
+  const allPubgWeapons = deduplicateById(mergeWithCustomOverrides(PUBG_WEAPONS, customPubgWeapons)).filter(w => !deletedBaseWeaponIds.includes(w.id))
+    .map(w => withSpawnMaps(w, BUILT_IN_PUBG_WEAPONS.get(w.id)));
   const allPubgVehicles = deduplicateById(mergeWithCustomOverrides(PUBG_VEHICLES, customPubgVehicles)).filter(v => !deletedBaseWeaponIds.includes(v.id));
 
   const handleUpdateMap = (updatedMap: any) => {
@@ -1640,7 +1679,7 @@ export default function App() {
   useCardTilt();
   const [hoveredMapImage, setHoveredMapImage] = useState<string | null>(null);
 
-  const [equippedAttachments, setEquippedAttachments] = useState<any>({ Optics: null, Muzzle: null, Underbarrel: null, Overbarrel: [] });
+  const [loadoutPresets, setLoadoutPresets] = useState<Record<string, LoadoutPreset>>({});
   const [activeAttachmentSlot, setActiveAttachmentSlot] = useState<string | null>(null);
 
   const [lightbox, setLightbox] = useState<LightboxState>({ isOpen: false, images: [], currentIndex: 0 });
@@ -1860,6 +1899,7 @@ export default function App() {
             setGlobalStandardLoadout(userRecord.globalStandardLoadout || DEFAULT_STANDARD_LOADOUT);
             setUserMapLoadouts(userRecord.userMapLoadouts || {});
             setUserAttachments(userRecord.userAttachments || {});
+            setLoadoutPresets(userRecord.loadoutPresets || {});
             setUserObjectives(userRecord.userObjectives || {});
             setUserBlueprints(userRecord.userBlueprints || {});
           }
@@ -1873,6 +1913,7 @@ export default function App() {
           setGlobalStandardLoadout(JSON.parse(savedGuestLoadout));
         } catch (e) {}
       }
+      loadGuestGear();
     }
 
     if (!auth) {
@@ -2041,17 +2082,7 @@ export default function App() {
     return () => unsubs.forEach(u => u());
   }, [dbUser]);
 
-  // Load Gunsmith attachment defaults
-  useEffect(() => {
-    if (selectedWeapon) {
-      if (userAttachments[selectedWeapon.id]) {
-        setEquippedAttachments(userAttachments[selectedWeapon.id]);
-      } else {
-        setEquippedAttachments({ Optics: null, Muzzle: null, Underbarrel: null, Overbarrel: [] });
-      }
-      setActiveAttachmentSlot(null);
-    }
-  }, [selectedWeapon, userAttachments]);
+  useEffect(() => setActiveAttachmentSlot(null), [selectedWeapon?.id]);
 
   // Relative Time Formatter helper
   const formatRelativeTime = (date: Date | string) => {
@@ -2422,7 +2453,11 @@ export default function App() {
       window.scrollTo({ top: savedDetailsScroll, behavior: 'instant' });
     }, 100);
   };
+  /** Where the Gunsmith was opened from, when that was a loadout. */
+  const gunsmithReturnRef = useRef<{ map: any; scroll: number } | null>(null);
+
   const handleWeaponClick = (weapon) => {
+    gunsmithReturnRef.current = null;
     scrollPosRef.current = { window: window.scrollY || document.documentElement.scrollTop, ronContainer: ronListRef.current ? ronListRef.current.scrollTop : 0 };
     setSelectedWeapon(weapon);
     const equippedSkinId = pubgEquippedSkins[`weapon_${weapon?.id}`];
@@ -2466,6 +2501,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
   const handleBackClick = () => {
+    // Opened from a loadout: go back to exactly that loadout.
+    if (selectedWeapon && gunsmithReturnRef.current) {
+      const { map, scroll } = gunsmithReturnRef.current;
+      gunsmithReturnRef.current = null;
+      setSelectedWeapon(null);
+      if (map) setSelectedMap(map);
+      setTimeout(() => window.scrollTo({ top: scroll, behavior: 'instant' }), 350);
+      return;
+    }
     const leavingMapId = selectedMap?.id;
     if (activeTab === 'ron') {
       setLastSelectedRonMap(null);
@@ -2664,6 +2708,94 @@ export default function App() {
     document.body.scrollTop = 0;
   };
 
+  /** Attachments and own loadouts of someone who is not signed in stay in this browser. */
+  function loadGuestGear() {
+    const read = (key: string) => {
+      try { return JSON.parse(appStorage.getItem(key) || '{}') || {}; } catch { return {}; }
+    };
+    setUserAttachments(read('INTACTICS_GUEST_ATTACHMENTS'));
+    setLoadoutPresets(read('INTACTICS_GUEST_PRESETS'));
+  }
+
+  const isSignedIn = Boolean(dbUser && !dbUser.isAnonymous);
+
+  const saveWeaponSetups = (setups: Record<string, WeaponSetup>) => {
+    const next = { ...userAttachments, ...setups };
+    setUserAttachments(next);
+    if (isSignedIn) {
+      syncUserDataToLocalDB({ userAttachments: next });
+      pushGear(currentUser?.username, 'gunsmith', setups);
+    } else appStorage.setItem('INTACTICS_GUEST_ATTACHMENTS', JSON.stringify(next));
+  };
+
+  const saveLoadoutPresets = (next: Record<string, LoadoutPreset>) => {
+    setLoadoutPresets(next);
+    if (isSignedIn) {
+      syncUserDataToLocalDB({ loadoutPresets: next });
+      pushGear(currentUser?.username, 'presets', next);
+    } else appStorage.setItem('INTACTICS_GUEST_PRESETS', JSON.stringify(next));
+  };
+
+  const saveStandardLoadout = (next: any) => {
+    setGlobalStandardLoadout(next);
+    if (isSignedIn) {
+      syncUserDataToLocalDB({ globalStandardLoadout: next });
+      pushGear(currentUser?.username, 'standard', next);
+    } else appStorage.setItem('INTACTICS_GUEST_LOADOUT', JSON.stringify(next));
+  };
+
+  const takeLoadout = (loadout: any, attachments?: Record<string, any>) => {
+    saveStandardLoadout({ ...loadout, preferredSkins: { ...(globalStandardLoadout.preferredSkins || {}), ...(loadout.preferredSkins || {}) } });
+    if (attachments && Object.keys(attachments).length) saveWeaponSetups(Object.fromEntries(Object.entries(attachments).map(([id, setup]) => [id, setup || {}])));
+  };
+
+  const isGearInCloud = squadCloudState === 'ready' && canUseGearCloud(currentUser?.username);
+  const gearSavedNote = isGearInCloud
+    ? (language === 'de' ? 'Wird in deinem Konto gespeichert und erscheint auf allen Geräten, auf denen du mit Google angemeldet bist.' : 'Saved in your account and shown on every device where you are signed in with Google.')
+    : isSignedIn
+      ? (language === 'de' ? 'Wird in deinem Konto in diesem Browser gespeichert. Für andere Geräte melde dich im Dossier mit Google an.' : 'Saved in your account in this browser. For other devices, sign in with Google in the dossier.')
+      : (language === 'de' ? 'Wird in diesem Browser gespeichert. Mit einem Konto geht es nicht verloren.' : 'Saved in this browser. With an account it does not get lost.');
+
+  // The equipment of the Google account wins. What only this browser has is added to it.
+  const gearRef = useRef({ attachments: userAttachments, presets: loadoutPresets, standard: globalStandardLoadout });
+  gearRef.current = { attachments: userAttachments, presets: loadoutPresets, standard: globalStandardLoadout };
+  useEffect(() => {
+    if (!isGearInCloud) return;
+    const username = currentUser.username;
+    return watchGear(username, (part, value) => {
+      if (part === 'standard') {
+        if (value) {
+          setGlobalStandardLoadout(value);
+          syncUserDataToLocalDB({ globalStandardLoadout: value });
+        } else pushGear(username, 'standard', gearRef.current.standard);
+        return;
+      }
+      const local: Record<string, any> = part === 'gunsmith' ? gearRef.current.attachments : gearRef.current.presets;
+      const cloud: Record<string, any> = value || {};
+      const isNewer = (id: string) => !cloud[id] || (part === 'presets' && (local[id]?.updatedAt || 0) > (cloud[id].updatedAt || 0));
+      const missing = Object.fromEntries(Object.entries(local).filter(([id]) => isNewer(id)));
+      const merged = { ...cloud, ...missing };
+      if (part === 'gunsmith') {
+        setUserAttachments(merged);
+        syncUserDataToLocalDB({ userAttachments: merged });
+      } else {
+        setLoadoutPresets(merged as Record<string, LoadoutPreset>);
+        syncUserDataToLocalDB({ loadoutPresets: merged });
+      }
+      if (Object.keys(missing).length) pushGear(username, part, missing);
+    });
+  }, [isGearInCloud, currentUser?.username]);
+
+  const weaponName = (id?: string) => allRonWeapons.find(weapon => weapon.id === id)?.name;
+  const weaponSetupLine = (id: string) => describeSetup(id, userAttachments[id], language, customAttachments);
+  const openGunsmith = (id: string) => {
+    const weapon = allRonWeapons.find(entry => entry.id === id);
+    if (!weapon) return;
+    const origin = { map: selectedMap, scroll: window.scrollY };
+    handleWeaponClick(weapon);
+    gunsmithReturnRef.current = origin;
+  };
+
   const handleGlobalLoadoutChange = (field, value) => {
     let newLoadout = { ...globalStandardLoadout };
     newLoadout[field] = value;
@@ -2671,15 +2803,7 @@ export default function App() {
     if (field === 'armor') {
       newLoadout = autoAdjustSlots(newLoadout, getArmorSlots(value));
     }
-    setGlobalStandardLoadout(newLoadout);
-    if (dbUser && !dbUser.isAnonymous) {
-      syncUserDataToLocalDB({ globalStandardLoadout: newLoadout });
-      if (isVerifiedOwnerSession(dbUser?.uid)) {
-        setDoc(doc(db, 'artifacts', appId, 'users', dbUser.uid, 'globalLoadouts', 'standard'), newLoadout).catch(console.error);
-      }
-    } else {
-      appStorage.setItem('INTACTICS_GUEST_LOADOUT', JSON.stringify(newLoadout));
-    }
+    saveStandardLoadout(newLoadout);
   };
 
   const handleMapLoadoutChange = (mapId, field, value, currentMapLoadout) => {
@@ -2828,6 +2952,7 @@ export default function App() {
     setGlobalStandardLoadout(record.globalStandardLoadout || DEFAULT_STANDARD_LOADOUT);
     setUserMapLoadouts(record.userMapLoadouts || {});
     setUserAttachments(record.userAttachments || {});
+    setLoadoutPresets(record.loadoutPresets || {});
     setUserObjectives(record.userObjectives || {});
     setUserBlueprints(record.userBlueprints || {});
 
@@ -2869,6 +2994,7 @@ export default function App() {
         setGlobalStandardLoadout(userRecord.globalStandardLoadout || DEFAULT_STANDARD_LOADOUT);
         setUserMapLoadouts(userRecord.userMapLoadouts || {});
         setUserAttachments(userRecord.userAttachments || {});
+        setLoadoutPresets(userRecord.loadoutPresets || {});
         setUserObjectives(userRecord.userObjectives || {});
         setUserBlueprints(userRecord.userBlueprints || {});
 
@@ -2930,6 +3056,7 @@ export default function App() {
         setGlobalStandardLoadout(DEFAULT_STANDARD_LOADOUT);
         setUserMapLoadouts({});
         setUserAttachments({});
+        setLoadoutPresets({});
         setUserObjectives({});
         setUserBlueprints({});
 
@@ -2967,7 +3094,7 @@ export default function App() {
     setMapProgress({});
     setGlobalStandardLoadout(DEFAULT_STANDARD_LOADOUT);
     setUserMapLoadouts({});
-    setUserAttachments({});
+    loadGuestGear();
     setUserObjectives({});
     setUserBlueprints({});
     setShowProfileModal(false);
@@ -3611,6 +3738,26 @@ export default function App() {
                   <div className="w-full md:w-1/2 text-left">
                     <span className="text-gray-400 text-[10px] md:text-xs font-black uppercase tracking-[0.3em]">{selectedWeapon.type}</span>
                     <h1 className="text-4xl md:text-6xl font-black text-white italic uppercase tracking-tighter mt-1">{selectedWeapon.name}</h1>
+                    {(() => {
+                      const field = /pistol/i.test(selectedWeapon.type) ? 'secondary' : 'primary';
+                      const isEquipped = globalStandardLoadout[field] === selectedWeapon.id;
+                      return (
+                        <button
+                          type="button"
+                          data-equip-weapon
+                          disabled={isEquipped}
+                          onClick={() => handleGlobalLoadoutChange(field, selectedWeapon.id)}
+                          className={`mt-5 inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold transition-colors ${isEquipped ? 'bg-emerald-500/15 text-emerald-200' : 'bg-red-600 hover:bg-red-500 text-white cursor-pointer'}`}
+                        >
+                          <Check size={16} />
+                          {isEquipped
+                            ? (language === 'de' ? 'Im Standard-Loadout' : 'In your standard loadout')
+                            : field === 'secondary'
+                              ? (language === 'de' ? 'Als Sekundärwaffe ausrüsten' : 'Equip as secondary')
+                              : (language === 'de' ? 'Als Primärwaffe ausrüsten' : 'Equip as primary')}
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
                 <p className="relative z-10 text-gray-300 pointer-events-none">{getLocalizedWeaponDesc(selectedWeapon, language) || selectedWeapon.desc}</p>
@@ -3619,19 +3766,15 @@ export default function App() {
               <WeaponGunsmith
                 canEdit={isSuperadmin}
                 customAttachments={customAttachments}
-                currentUser={currentUser}
                 onEditAttachment={attachment => openItemEditor('attachment', attachment)}
                 onAddAttachment={slot => createItem('attachment', { weaponId: selectedWeapon.id, slot })}
                 weaponId={selectedWeapon.id}
-                equipped={equippedAttachments}
-                setEquipped={setEquippedAttachments}
+                setup={userAttachments[selectedWeapon.id]}
+                onChange={setup => saveWeaponSetups({ [selectedWeapon.id]: setup })}
+                savedNote={gearSavedNote}
+                estimatedName={weaponName(estimatedFrom(selectedWeapon.id))}
                 activeSlot={activeAttachmentSlot}
                 setActiveSlot={setActiveAttachmentSlot}
-                dbUser={dbUser}
-                db={db}
-                setDoc={setDoc}
-                doc={doc}
-                appId={appId}
               />
             </div>
             <div className="space-y-6">
@@ -3788,6 +3931,8 @@ export default function App() {
 
             {/* Mobile Custom Loadout Editor */}
             <UnifiedLoadoutEditor
+                       weaponSetupLine={weaponSetupLine}
+                       onOpenGunsmith={openGunsmith}
               loadout={curMapLoadout}
               onChange={(field, val) => handleMapLoadoutChange(selectedMap.id, field, val, curMapLoadout)}
               title={`${selectedMap.codename || selectedMap.name} Loadout`}
@@ -3924,6 +4069,8 @@ export default function App() {
             <div className="space-y-6">
               <MapLoadoutPanel mapId={selectedMap.id} preferredSkins={globalStandardLoadout.preferredSkins} onTake={(loadout) => handleLoadMapRecommendation(selectedMap.id, loadout)} />
               <UnifiedLoadoutEditor
+                       weaponSetupLine={weaponSetupLine}
+                       onOpenGunsmith={openGunsmith}
                 loadout={curMapLoadout}
                 onChange={(field, val) => handleMapLoadoutChange(selectedMap.id, field, val, curMapLoadout)}
                 title={`TACTICAL LOADOUT // ${selectedMap.codename || selectedMap.name}`}
@@ -4377,7 +4524,19 @@ export default function App() {
                      transition={{ duration: 0.28, ease: "easeOut" }}
                    >
                      <SwatOperatorUI onSelectCategory={handleSelectLoadoutCategory} />
+                     <LoadoutPresets
+                       presets={loadoutPresets}
+                       loadout={globalStandardLoadout}
+                       attachments={userAttachments}
+                       weapons={allRonWeapons}
+                       maps={allRonMaps}
+                       savedNote={gearSavedNote}
+                       onChange={saveLoadoutPresets}
+                       onTake={takeLoadout}
+                     />
                      <UnifiedLoadoutEditor
+                       weaponSetupLine={weaponSetupLine}
+                       onOpenGunsmith={openGunsmith}
                        armorOptions={armorOptions}
                        utilitiesOptions={utilitiesOptions}
                        loadout={globalStandardLoadout}
@@ -5171,19 +5330,15 @@ export default function App() {
               <WeaponGunsmith
                 canEdit={isSuperadmin}
                 customAttachments={customAttachments}
-                currentUser={currentUser}
                 onEditAttachment={attachment => openItemEditor('attachment', attachment)}
                 onAddAttachment={slot => createItem('attachment', { weaponId: selectedWeapon.id, slot })}
                 weaponId={selectedWeapon.id}
-                equipped={equippedAttachments}
-                setEquipped={setEquippedAttachments}
+                setup={userAttachments[selectedWeapon.id]}
+                onChange={setup => saveWeaponSetups({ [selectedWeapon.id]: setup })}
+                savedNote={gearSavedNote}
+                estimatedName={weaponName(estimatedFrom(selectedWeapon.id))}
                 activeSlot={activeAttachmentSlot}
                 setActiveSlot={setActiveAttachmentSlot}
-                dbUser={dbUser}
-                db={db}
-                setDoc={setDoc}
-                doc={doc}
-                appId={appId}
               />
             </div>
 
@@ -5214,7 +5369,7 @@ export default function App() {
                     <div className="bg-white/[0.03] border border-white/10 rounded-2xl p-3.5">
                       <p className="text-[10px] text-white/40 uppercase font-mono font-bold tracking-wider mb-2">Available on Maps</p>
                       <div className="flex flex-wrap gap-1.5">
-                        {(selectedWeapon.maps && selectedWeapon.maps.length > 0 ? selectedWeapon.maps : selectedWeapon.maps ? ['–'] : ['Erangel']).map((m: string, mIdx: number) => (
+                        {spawnLabels(selectedWeapon, language).map((m: string, mIdx: number) => (
                           <span key={`${m}-${mIdx}`} className="px-2.5 py-1 bg-white/5 border border-white/10 rounded-lg text-xs font-semibold text-white/80">
                             {m}
                           </span>
@@ -5957,7 +6112,7 @@ export default function App() {
 
               {/* Map Filter Chips Row */}
               <div className="hidden md:flex flex-wrap gap-2 pb-2 items-center">
-                <span className="text-[10px] uppercase font-black tracking-widest text-white/40 mr-2">Found on Map:</span>
+                <span className="text-[10px] uppercase font-black tracking-widest text-white/40 mr-2">{language === 'de' ? 'Fundort:' : 'Found on map:'}</span>
                 {['ALL', ...PUBG_MAP_NAMES].map(mapName => (
                   <button
                     key={mapName}
@@ -5975,6 +6130,8 @@ export default function App() {
             </div>
 
             
+
+            <PubgSpawnSummary map={pubgWeaponFilterMap} weapons={allPubgWeapons} onOpen={handleWeaponClick} language={language} />
 
             {/* Sorting & Filter Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -5994,8 +6151,7 @@ export default function App() {
                   const matchesCategory = pubgWeaponFilterCategory === 'ALL' || 
                                           w.pubgCategory === pubgWeaponFilterCategory;
                   const matchesMap = pubgWeaponFilterMap === 'ALL' || 
-                                     (w.maps && w.maps.includes(pubgWeaponFilterMap)) ||
-                                     (pubgWeaponFilterMap === 'Erangel' && !w.maps);
+                                     w.maps?.includes(pubgWeaponFilterMap);
                   return matchesSearch && matchesCategory && matchesMap;
                 });
                 // Weapons first, then gear, healing and attachments, which have no damage values to sort by.
@@ -6077,7 +6233,7 @@ export default function App() {
                       <div className="space-y-1">
                         <span className="text-[9px] text-white/40 uppercase font-bold tracking-wider">{language === 'de' ? 'Fundorte:' : 'Found on:'}</span>
                         <div className="flex flex-wrap gap-1">
-                          {(w.maps && w.maps.length > 0 ? w.maps : w.maps ? ['–'] : ['Erangel']).map((m: string, mIdx: number) => (
+                          {spawnLabels(w, language).map((m: string, mIdx: number) => (
                             <span key={`${m}-${mIdx}`} className="text-[9px] font-semibold text-white/70 bg-white/5 border border-white/10 px-1.5 py-0.5 rounded">
                               {m}
                             </span>
@@ -6175,7 +6331,7 @@ export default function App() {
               {/* Map Filter Row */}
               <div className="hidden md:flex flex-wrap gap-2 pb-2 items-center">
                 <span className="text-[10px] uppercase font-black tracking-widest text-white/40 mr-2">Operations Maps:</span>
-                {['ALL', ...PUBG_MAP_NAMES].map(mapName => (
+                {['ALL', ...PUBG_MAP_NAMES.filter(name => allPubgVehicles.some(v => v.maps?.includes(name)))].map(mapName => (
                   <button
                     key={mapName}
                     onClick={() => setPubgVehicleFilterMap(mapName)}
@@ -6645,18 +6801,7 @@ export default function App() {
   };
 
   const handleSkinChange = (itemId, skinId) => {
-    let newLoadout = { ...globalStandardLoadout };
-    if (!newLoadout.preferredSkins) newLoadout.preferredSkins = {};
-    newLoadout.preferredSkins[itemId] = skinId;
-
-    setGlobalStandardLoadout(newLoadout);
-    if (dbUser && !dbUser.isAnonymous) {
-      if (isVerifiedOwnerSession(dbUser?.uid)) {
-        setDoc(doc(db, 'artifacts', appId, 'users', dbUser.uid, 'globalLoadouts', 'standard'), newLoadout).catch(console.error);
-      }
-    } else {
-      appStorage.setItem('INTACTICS_GUEST_LOADOUT', JSON.stringify(newLoadout));
-    }
+    saveStandardLoadout({ ...globalStandardLoadout, preferredSkins: { ...(globalStandardLoadout.preferredSkins || {}), [itemId]: skinId } });
   };
 
   const editText = (de: string, en: string) => (language === 'de' ? de : en);
@@ -7277,9 +7422,7 @@ export default function App() {
                             onClick={() => {
                               handleSkinChange(activeSkinModal.item.id, currentSelectedSkin.id);
                               // Sync with loadout
-                              const newLd = { ...globalStandardLoadout };
-                              if (!newLd.preferredSkins) newLd.preferredSkins = {};
-                              newLd.preferredSkins[activeSkinModal.item.id] = currentSelectedSkin.id;
+                              const newLd = { ...globalStandardLoadout, preferredSkins: { ...(globalStandardLoadout.preferredSkins || {}), [activeSkinModal.item.id]: currentSelectedSkin.id } };
                               if (activeSkinModal.type === 'armor') {
                                 newLd.armor = activeSkinModal.item.id;
                               } else if (activeSkinModal.type === 'headwear') {
@@ -7288,7 +7431,7 @@ export default function App() {
                                   newLd.headwear = [...newLd.headwear, activeSkinModal.item.id];
                                 }
                               }
-                              setGlobalStandardLoadout(newLd);
+                              saveStandardLoadout(newLd);
                             }}
                             className={`w-full py-3.5 px-4 rounded-2xl text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xl ${
                               isCurrentSkinEquipped
@@ -7460,7 +7603,7 @@ export default function App() {
                 <div className="space-y-2">
                   <span className="text-[10px] uppercase font-black tracking-widest text-white/40 block">Available on Maps:</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {(selectedInspectWeapon.maps && selectedInspectWeapon.maps.length > 0 ? selectedInspectWeapon.maps : selectedInspectWeapon.maps ? ['–'] : ['Erangel']).map((m: string, mIdx: number) => (
+                    {spawnLabels(selectedInspectWeapon, language).map((m: string, mIdx: number) => (
                       <span key={`${m}-${mIdx}`} className="px-3 py-1 bg-white/5 hover:bg-white/10 border border-white/15 rounded-xl text-xs font-semibold text-white/90 font-sans">
                         {m}
                       </span>

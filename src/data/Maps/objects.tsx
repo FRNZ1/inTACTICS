@@ -250,6 +250,7 @@ export const TacticalBlueprint = ({
     const [activeTeam, setActiveTeam] = useState<Team>('gold');
     const [arePlansHidden, setArePlansHidden] = useState(false);
     const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+    const plannerOpenedAtRef = useRef(0);
     const [activeTool, setActiveTool] = useState('pan'); // 'pan' | 'move' | 'breach' | 'hold' | 'suspect'
     // Markers would give away where everything is, so they start hidden. Editing needs them.
     const [showObjectives, setShowObjectives] = useState(false);
@@ -1129,7 +1130,18 @@ export const TacticalBlueprint = ({
         mapView.reset();
     };
 
+    /** A plain click on the map of the page opens the planner. Markers, stairs and buttons keep their own click. */
+    const openPlannerFromMap = (e: React.MouseEvent<HTMLElement>) => {
+        if (isPanning || hasMovedRef.current || justFinishedDragRef.current || draggedElement || selectedElementForPlacement) return;
+        const own = (e.target as HTMLElement).closest('button, a, input, label, .pointer-events-auto, [data-map-popup]');
+        if (own && e.currentTarget.contains(own)) return;
+        plannerOpenedAtRef.current = Date.now();
+        setIsFullscreen(true);
+    };
+
     const handleMapClick = (e) => {
+        // The second half of a double click on the page must not place a marker in the planner.
+        if (Date.now() - plannerOpenedAtRef.current < 500) return;
         if (isPanning || hasMovedRef.current || justFinishedDragRef.current || e.button === 2) return;
 
         const rect = e.currentTarget.getBoundingClientRect();
@@ -1970,6 +1982,7 @@ export const TacticalBlueprint = ({
             onPointerCancel={handlePointerUp}
             onPointerLeave={handlePointerUp}
             onDoubleClick={handleDoubleClick}
+            onClick={interactive ? undefined : openPlannerFromMap}
         >
             <div
                 data-map-pan="true"
@@ -2604,89 +2617,6 @@ export const TacticalBlueprint = ({
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <h3 className="text-xl md:text-2xl font-black uppercase italic tracking-tighter border-l-4 border-red-600 pl-4 text-white">TACTICAL BLUEPRINT</h3>
 
-                <div className="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
-                    {/* Existing Floors / Etagen Switcher */}
-                    <div className="flex items-center gap-1 bg-black/70 p-1 rounded-xl border border-white/10 shadow-lg shrink-0 overflow-x-auto max-w-full">
-                        <span className="text-[9px] font-mono text-white/50 uppercase px-2 font-bold flex items-center gap-1.5 shrink-0">
-                            <Layers size={12} className="text-red-500" />
-                            <span>{language === 'de' ? 'Etage:' : 'Floor:'}</span>
-                        </span>
-                        {floorOrder.map((idx) => ({ bp: blueprints[idx], idx })).map(({ bp, idx }) => (
-                            <div key={`bp-tab-${bp.name || 'floor'}-${idx}`} className="flex items-center shrink-0">
-                                <button
-                                    onClick={() => { handleFloorChange(idx); mapView.reset(); }}
-                                    className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase rounded-lg transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
-                                        activeFloor === idx
-                                            ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]'
-                                            : 'text-white/60 hover:text-white hover:bg-white/5'
-                                    }`}
-                                    title={`${language === 'de' ? 'Etage' : 'Floor'}: ${getFloorName(idx)}`}
-                                >
-                                    <span>{getFloorName(idx)}</span>
-                                </button>
-                                {isSuperadmin && blueprints.length > 1 && (
-                                    <button
-                                        type="button"
-                                        onClick={(e) => { e.stopPropagation(); deleteFloor(idx); }}
-                                        className="ml-0.5 px-1 py-0.5 text-[9px] font-bold text-white/40 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors cursor-pointer"
-                                        title={language === 'de' ? `Etage "${getFloorName(idx)}" entfernen` : `Remove floor "${getFloorName(idx)}"`}
-                                    >
-                                        ✕
-                                    </button>
-                                )}
-                            </div>
-                        ))}
-                        {isSuperadmin && (
-                            <button
-                                type="button"
-                                onClick={addFloor}
-                                className="px-2 py-1 text-[10px] font-mono font-bold text-red-400 hover:text-white hover:bg-red-600/30 rounded-lg transition-colors border border-dashed border-red-500/30 shrink-0 cursor-pointer"
-                                title={language === 'de' ? 'Neue Etage hinzufügen' : 'Add new floor'}
-                            >
-                                +
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Operationspläne Switcher: Plan A & B (from the game), Plan Blue1 (readyormaps), Plan Blue2 (blueprint) */}
-                    <div className="flex items-center gap-1 bg-black/70 p-1 rounded-xl border border-white/10 overflow-x-auto max-w-full shadow-lg shrink-0">
-                        <span className="text-[9px] font-mono text-white/50 uppercase px-2 font-bold hidden sm:inline-flex items-center gap-1 shrink-0">
-                            <span>{language === 'de' ? 'Plan:' : 'Plan:'}</span>
-                        </span>
-                        {getMapPlans(map).map((planName) => {
-                            const isPlanA = planName === 'Plan A';
-                            const isPlanB = planName === 'Plan B';
-                            const isBlue1 = planName === 'Plan Blue1';
-                            const isBlue2 = planName === 'Plan Blue2';
-                            const isActive = activePlan === planName;
-                            return (
-                                <button
-                                    key={planName}
-                                    onClick={() => {
-                                        setActivePlan(planName);
-                                        saveUserPreferences({ activePlan: planName });
-                                    }}
-                                    className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 ${
-                                        isActive
-                                            ? (isBlue1 || isBlue2)
-                                                ? 'bg-cyan-600 text-white shadow-[0_0_12px_rgba(6,182,212,0.4)]'
-                                                : 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.4)]'
-                                            : 'text-white/50 hover:text-white hover:bg-white/5'
-                                    }`}
-                                >
-                                    <span>{planName}</span>
-                                    <span className={`text-[8px] px-1 py-0.2 rounded font-mono ${
-                                        isActive 
-                                            ? 'bg-black/30 text-white' 
-                                            : (isBlue1 || isBlue2) ? 'text-cyan-400 bg-cyan-950/50' : 'text-white/30'
-                                    }`}>
-                                        {isBlue1 ? 'Map' : isBlue2 ? 'Blueprint' : isPlanA || isPlanB ? 'Orig' : ''}
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
             </div>
 
             {/* Entry Point Selector - Tactical Loadout Card Style */}
@@ -2825,6 +2755,92 @@ export const TacticalBlueprint = ({
                 </div>
             )}
 
+            {/* Floor and plan sit right at the map they switch. */}
+            <div className="space-y-2" data-map-switcher>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    {/* Existing Floors / Etagen Switcher */}
+                    <div className="flex items-center gap-1 bg-black/70 p-1 rounded-xl border border-white/10 shadow-lg shrink-0 overflow-x-auto max-w-full">
+                        <span className="text-[9px] font-mono text-white/50 uppercase px-2 font-bold flex items-center gap-1.5 shrink-0">
+                            <Layers size={12} className="text-red-500" />
+                            <span>{language === 'de' ? 'Etage:' : 'Floor:'}</span>
+                        </span>
+                        {floorOrder.map((idx) => ({ bp: blueprints[idx], idx })).map(({ bp, idx }) => (
+                            <div key={`bp-tab-${bp.name || 'floor'}-${idx}`} className="flex items-center shrink-0">
+                                <button
+                                    onClick={() => { handleFloorChange(idx); mapView.reset(); }}
+                                    className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase rounded-lg transition-all cursor-pointer flex items-center gap-1 shrink-0 ${
+                                        activeFloor === idx
+                                            ? 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.5)]'
+                                            : 'text-white/60 hover:text-white hover:bg-white/5'
+                                    }`}
+                                    title={`${language === 'de' ? 'Etage' : 'Floor'}: ${getFloorName(idx)}`}
+                                >
+                                    <span>{getFloorName(idx)}</span>
+                                </button>
+                                {isSuperadmin && blueprints.length > 1 && (
+                                    <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); deleteFloor(idx); }}
+                                        className="ml-0.5 px-1 py-0.5 text-[9px] font-bold text-white/40 hover:text-red-400 hover:bg-red-500/20 rounded transition-colors cursor-pointer"
+                                        title={language === 'de' ? `Etage "${getFloorName(idx)}" entfernen` : `Remove floor "${getFloorName(idx)}"`}
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
+                        ))}
+                        {isSuperadmin && (
+                            <button
+                                type="button"
+                                onClick={addFloor}
+                                className="px-2 py-1 text-[10px] font-mono font-bold text-red-400 hover:text-white hover:bg-red-600/30 rounded-lg transition-colors border border-dashed border-red-500/30 shrink-0 cursor-pointer"
+                                title={language === 'de' ? 'Neue Etage hinzufügen' : 'Add new floor'}
+                            >
+                                +
+                            </button>
+                        )}
+                    </div>
+
+                    {/* Operationspläne Switcher: Plan A & B (from the game), Plan Blue1 (readyormaps), Plan Blue2 (blueprint) */}
+                    <div className="flex items-center gap-1 bg-black/70 p-1 rounded-xl border border-white/10 overflow-x-auto max-w-full shadow-lg shrink-0">
+                        <span className="text-[9px] font-mono text-white/50 uppercase px-2 font-bold hidden sm:inline-flex items-center gap-1 shrink-0">
+                            <span>{language === 'de' ? 'Plan:' : 'Plan:'}</span>
+                        </span>
+                        {getMapPlans(map).map((planName) => {
+                            const isPlanA = planName === 'Plan A';
+                            const isPlanB = planName === 'Plan B';
+                            const isBlue1 = planName === 'Plan Blue1';
+                            const isBlue2 = planName === 'Plan Blue2';
+                            const isActive = activePlan === planName;
+                            return (
+                                <button
+                                    key={planName}
+                                    onClick={() => {
+                                        setActivePlan(planName);
+                                        saveUserPreferences({ activePlan: planName });
+                                    }}
+                                    className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase rounded-lg transition-all flex items-center gap-1 cursor-pointer shrink-0 ${
+                                        isActive
+                                            ? (isBlue1 || isBlue2)
+                                                ? 'bg-cyan-600 text-white shadow-[0_0_12px_rgba(6,182,212,0.4)]'
+                                                : 'bg-red-600 text-white shadow-[0_0_12px_rgba(239,68,68,0.4)]'
+                                            : 'text-white/50 hover:text-white hover:bg-white/5'
+                                    }`}
+                                >
+                                    <span>{planName}</span>
+                                    <span className={`text-[8px] px-1 py-0.2 rounded font-mono ${
+                                        isActive 
+                                            ? 'bg-black/30 text-white' 
+                                            : (isBlue1 || isBlue2) ? 'text-cyan-400 bg-cyan-950/50' : 'text-white/30'
+                                    }`}>
+                                        {isBlue1 ? 'Map' : isBlue2 ? 'Blueprint' : isPlanA || isPlanB ? 'Orig' : ''}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
             {/* Main Map Canvas Display */}
             <div className="relative group bg-[#000810]/40 border border-white/10 rounded-[1.5rem] md:rounded-[2rem] overflow-hidden aspect-[4/3] md:aspect-video w-full shadow-[0_12px_40px_rgba(0,0,0,0.8)]">
                 {renderMapArea(false)}
@@ -2858,9 +2874,11 @@ export const TacticalBlueprint = ({
                 <div className="hidden md:block absolute bottom-3 left-3 z-20 pointer-events-none opacity-60 group-hover:opacity-100 transition-opacity">
                     <div className="bg-black/75 backdrop-blur-md border border-white/10 rounded-lg px-2.5 py-1 text-[9px] font-mono text-white/70 flex items-center gap-1.5 shadow-md">
                         <span className="text-red-400">⚡</span>
-                        <span>{language === 'de' ? 'Scrollrad auf der Karte: Zoomen • Ziehen: Bewegen' : 'Scroll on the map: zoom • Drag: move'}</span>
+                        <span>{language === 'de' ? 'Klick: Planer öffnen • Scrollrad: Zoomen • Ziehen: Bewegen' : 'Click: open planner • Scroll: zoom • Drag: move'}</span>
                     </div>
                 </div>
+            </div>
+
             </div>
 
             {!isFullscreen && renderItemCard(false)}

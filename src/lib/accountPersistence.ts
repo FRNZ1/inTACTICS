@@ -12,6 +12,7 @@ export interface StoredUserAccount {
   mapProgress?: Record<string, any>;
   globalStandardLoadout?: any;
   userMapLoadouts?: Record<string, any>;
+  loadoutPresets?: any;
   userAttachments?: Record<string, any>;
   userObjectives?: Record<string, any>;
   userBlueprints?: Record<string, any>;

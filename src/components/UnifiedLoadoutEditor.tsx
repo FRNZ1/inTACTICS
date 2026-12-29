@@ -417,6 +417,9 @@ interface UnifiedLoadoutEditorProps {
   armorOptions?: any[];
   utilitiesOptions?: any[];
   customization?: Record<string, string>;
+  /** The mounted attachments of a weapon in one line. */
+  weaponSetupLine?: (weaponId: string) => string;
+  onOpenGunsmith?: (weaponId: string) => void;
   onOpenCustomization?: () => void;
 }
 
@@ -431,11 +434,24 @@ export const UnifiedLoadoutEditor: React.FC<UnifiedLoadoutEditorProps> = ({
   armorOptions,
   utilitiesOptions,
   customization = {},
-  onOpenCustomization
+  onOpenCustomization,
+  weaponSetupLine,
+  onOpenGunsmith
 }) => {
   const currentArmorList = armorOptions || RON_ARMOR_OPTIONS;
   const maxSlots = getArmorSlots(loadout.armor, currentArmorList);
   const usedSlots = getUsedSlots(loadout);
+
+  const gunsmithRow = (weaponId: string) => {
+    if (!weaponId || !onOpenGunsmith) return null;
+    const mounted = weaponSetupLine?.(weaponId);
+    return (
+      <button type="button" data-open-gunsmith={weaponId} onClick={() => onOpenGunsmith(weaponId)} className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left transition-colors cursor-pointer">
+        <span className="min-w-0 text-xs text-white/75">{mounted || (language === 'de' ? 'Ohne Aufsätze' : 'No attachments')}</span>
+        <span className="shrink-0 text-xs font-bold text-white">{language === 'de' ? 'Gunsmith öffnen' : 'Open Gunsmith'}</span>
+      </button>
+    );
+  };
 
   const getCombinedWeapons = () => {
     let username = '';
@@ -562,6 +578,7 @@ export const UnifiedLoadoutEditor: React.FC<UnifiedLoadoutEditorProps> = ({
                  item={getSelectedItem(primaries, loadout.primary)}
                  onClick={() => setModalState({ isOpen: true, type: 'primary' })}
               />
+              {gunsmithRow(loadout.primary)}
               <div className="flex gap-2 sm:gap-3">
                 <MagCounter label="AP Ammo" type="AP" val={loadout.primaryMagsAP} onDec={() => handleMagChange('primaryMagsAP', -1)} onInc={() => handleMagChange('primaryMagsAP', 1)} disabled={usedSlots >= maxSlots} />
                 <MagCounter label="JHP Ammo" type="JHP" val={loadout.primaryMagsJHP} onDec={() => handleMagChange('primaryMagsJHP', -1)} onInc={() => handleMagChange('primaryMagsJHP', 1)} disabled={usedSlots >= maxSlots} />
@@ -577,6 +594,7 @@ export const UnifiedLoadoutEditor: React.FC<UnifiedLoadoutEditorProps> = ({
                 item={getSelectedItem(secondaries, loadout.secondary)}
                 onClick={() => setModalState({ isOpen: true, type: 'secondary' })}
               />
+              {gunsmithRow(loadout.secondary)}
               <div className="flex gap-2 sm:gap-3">
                 <MagCounter label="AP Ammo" type="AP" val={loadout.secondaryMagsAP} onDec={() => handleMagChange('secondaryMagsAP', -1)} onInc={() => handleMagChange('secondaryMagsAP', 1)} disabled={usedSlots >= maxSlots} />
                 <MagCounter label="JHP Ammo" type="JHP" val={loadout.secondaryMagsJHP} onDec={() => handleMagChange('secondaryMagsJHP', -1)} onInc={() => handleMagChange('secondaryMagsJHP', 1)} disabled={usedSlots >= maxSlots} />

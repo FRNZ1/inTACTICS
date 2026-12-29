@@ -3,10 +3,10 @@ import { Img } from './Img';
 import React from 'react';
 import { splitCardLayout } from '../lib/cardLayout';
 import { motion, AnimatePresence } from 'motion/react';
-import { Crosshair, Zap, AlignJustify, Sun, Wand2, Sparkles, Settings, ChevronRight, CheckSquare, Plus, Trash2, Edit } from 'lucide-react';
-import { RON_ATTACHMENTS } from '../data/Armory/ron_attachments.js';
+import { Crosshair, Zap, AlignJustify, Sun, Wand2, Sparkles, Settings, ChevronRight, CheckSquare, RotateCcw, Plus, Trash2, Edit } from 'lucide-react';
 import { saveCatalogConfigToCloud } from '../lib/cloudCatalog';
-import { auth } from '../lib/firebase';
+import { EFFECTS, GUNSMITH_SLOTS, SLOT_NAMES, estimatedFrom, fittingName, fittingsFor, mountedFittings, toSetup, type Fitting, type GunsmithSlot, type WeaponSetup } from '../lib/gunsmith';
+import { useLanguage } from '../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from './TacticalGlobalToast';
 
 const GlassCard = ({ children, className = '' }) => (
@@ -19,32 +19,30 @@ const GlassCard = ({ children, className = '' }) => (
   </div>
 );
 
-export const WeaponGunsmith = ({ 
-  weaponId, 
-  equipped, 
-  setEquipped, 
-  activeSlot, 
-  setActiveSlot, 
-  dbUser, 
-  db, 
-  setDoc, 
-  doc, 
-  appId,
-  customAttachments = [],
-  currentUser,
-  canEdit = false,
-  onEditAttachment,
-  onAddAttachment
-}) => {
-  const slots = [
-    { id: 'Optic', icon: Crosshair, label: 'Optics' },
-    { id: 'Muzzle', icon: Zap, label: 'Muzzle' },
-    { id: 'Underbarrel', icon: AlignJustify, label: 'Underbarrel' },
-    { id: 'Overbarrel', icon: Sun, label: 'Overbarrel' },
-    { id: 'Miscellaneous', icon: Wand2, label: 'Miscellaneous' },
-    { id: 'Illuminator', icon: Sparkles, label: 'Illuminator' }
-  ];
+const SLOT_ICONS = { Optic: Crosshair, Muzzle: Zap, Underbarrel: AlignJustify, Overbarrel: Sun, Miscellaneous: Wand2, Illuminator: Sparkles };
 
+interface WeaponGunsmithProps {
+  weaponId: string;
+  /** What the player saved for this weapon. */
+  setup: WeaponSetup | undefined;
+  onChange: (setup: WeaponSetup) => void;
+  /** Tells below the slots where the choice is kept. */
+  savedNote: string;
+  estimatedName?: string;
+  activeSlot: string | null;
+  setActiveSlot: (slot: string | null) => void;
+  customAttachments?: any[];
+  canEdit?: boolean;
+  onEditAttachment: (attachment: any) => void;
+  onAddAttachment: (slot: string) => void;
+}
+
+export const WeaponGunsmith: React.FC<WeaponGunsmithProps> = ({
+  weaponId, setup, onChange, savedNote, estimatedName, activeSlot: chosenSlot, setActiveSlot,
+  customAttachments = [], canEdit: isSuperadmin = false, onEditAttachment, onAddAttachment,
+}) => {
+  const { language } = useLanguage();
+  const de = language === 'de';
   const [deletedBaseAttachmentIds, setDeletedBaseAttachmentIds] = React.useState<string[]>(() => {
     try {
       const saved = appStorage.getItem('INTACTICS_DELETED_BASE_ATTACHMENTS');
@@ -86,154 +84,88 @@ export const WeaponGunsmith = ({
     showTacticalToast(`"${name}" removed from armory.`, 'success');
   };
 
-  // Map singular slot IDs to plural db keys if necessary
-  const getDbKey = (slotId: string) => {
-    if (slotId === 'Optic') return 'Optics';
-    return slotId;
+  const mounted = mountedFittings(weaponId, setup, customAttachments);
+  const optionsOf = (slot: GunsmithSlot): Fitting[] => [
+    ...fittingsFor(weaponId, slot).filter(item => !deletedBaseAttachmentIds.includes(item.id)),
+    ...customAttachments.filter(item => item.weaponId === weaponId && item.slot === slot),
+  ];
+  // Only slots that this weapon has. The superadmin sees all, to be able to add something.
+  const slots = GUNSMITH_SLOTS.filter(slot => isSuperadmin || optionsOf(slot).length > 0);
+  const activeSlot = slots.find(slot => slot === chosenSlot) || null;
+  const isModified = Object.keys(mounted).length > 0;
+
+  // On a phone the choice is below the slots, so the page moves there.
+  const optionsRef = React.useRef<HTMLDivElement>(null);
+  const openSlot = (slot: GunsmithSlot | null) => {
+    setActiveSlot(slot);
+    if (slot && window.innerWidth < 768) setTimeout(() => optionsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 200);
   };
 
-  // Resolves an attachment ID to its full object representation
-  const resolveAttachment = (slotId: string, idOrObj: any) => {
-    if (!idOrObj) return null;
-    if (typeof idOrObj === 'object') return idOrObj; // already resolved
-    
-    // Fall back to standard options
-    const standard = (RON_ATTACHMENTS[slotId] || []).find(a => a.id === idOrObj);
-    if (standard) return standard;
-
-    // Check custom attachments
-    const custom = (customAttachments || []).find(a => a.id === idOrObj);
-    if (custom) return custom;
-
-    return { id: idOrObj, name: idOrObj }; // fallback
+  const mount = (slot: GunsmithSlot, item: Fitting | null) => {
+    const next = { ...mounted };
+    if (item) next[slot] = item; else delete next[slot];
+    onChange(toSetup(next));
   };
 
-  const getEquippedItemForSlot = (slotId: string) => {
-    const dbKey = getDbKey(slotId);
-    
-    // Check if the slot is plural or singular in equipped state
-    const rawVal = equipped && (equipped[slotId] !== undefined ? equipped[slotId] : equipped[dbKey]);
-    if (!rawVal) return null;
+  const effectChips = (item: Fitting) => (item.effects || []).map(key => {
+    const effect = EFFECTS[key];
+    if (!effect) return null;
+    const tone = effect.isGood === undefined ? 'text-sky-200 bg-sky-500/15' : effect.isGood ? 'text-emerald-200 bg-emerald-500/15' : 'text-orange-200 bg-orange-500/15';
+    return <span key={key} className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${tone}`}>{de ? effect.de : effect.en}</span>;
+  });
 
-    if (slotId === 'Overbarrel') {
-      const list = Array.isArray(rawVal) ? rawVal : [];
-      return list.map(item => resolveAttachment(slotId, item)).filter(Boolean);
-    } else {
-      return resolveAttachment(slotId, rawVal);
-    }
-  };
-
-  const handleEquip = (slotId, attachment) => {
-    const dbKey = getDbKey(slotId);
-    let newEquipped = { ...equipped };
-    const isMulti = slotId === 'Overbarrel';
-
-    if (isMulti) {
-      if (attachment === null) {
-        newEquipped[slotId] = [];
-        newEquipped[dbKey] = [];
-      } else {
-        const currentList = getEquippedItemForSlot(slotId) || [];
-        const exists = currentList.some(a => a.id === attachment.id);
-        let updatedList;
-        if (exists) {
-          updatedList = currentList.filter(a => a.id !== attachment.id);
-        } else {
-          updatedList = [...currentList, attachment];
-        }
-        newEquipped[slotId] = updatedList;
-        newEquipped[dbKey] = updatedList;
-      }
-    } else {
-      newEquipped[slotId] = attachment;
-      newEquipped[dbKey] = attachment;
-      setActiveSlot(null);
-    }
-
-    setEquipped(newEquipped);
-
-    if (
-      db &&
-      dbUser &&
-      setDoc &&
-      doc &&
-      appId &&
-      auth?.currentUser &&
-      auth.currentUser.uid === dbUser.uid &&
-      auth.currentUser.emailVerified
-    ) {
-      const dataToSave = {
-        Optics: newEquipped.Optic?.id || newEquipped.Optics?.id || null,
-        Muzzle: newEquipped.Muzzle?.id || null,
-        Underbarrel: newEquipped.Underbarrel?.id || null,
-        Overbarrel: (newEquipped.Overbarrel || []).map(a => a.id)
-      };
-      setDoc(doc(db, 'artifacts', appId, 'users', dbUser.uid, 'attachments', weaponId), dataToSave).catch(console.error);
-    }
-  };
-
-  // Find custom attachments stored in Firestore for this specific weapon and slot
-  const weaponCustoms = customAttachments.filter(
-    (a) => a.weaponId === weaponId && a.slot === activeSlot
-  );
-
-  // Combine standard static attachments with custom database ones
-  const activeAttachments = activeSlot 
-    ? [
-        ...(RON_ATTACHMENTS[activeSlot] || []).filter(a => !deletedBaseAttachmentIds.includes(a.id)),
-        ...weaponCustoms
-      ]
-    : [];
-
-  const isSuperadmin = canEdit;
+  if (slots.length === 0) {
+    return (
+      <GlassCard className="p-6 md:p-8 bg-black/40 border-white/10">
+        <p className="text-sm text-white/70">{de ? 'An dieser Waffe lassen sich keine Aufsätze anbringen.' : 'This weapon takes no attachments.'}</p>
+      </GlassCard>
+    );
+  }
 
   return (
     <GlassCard className="p-6 md:p-8 bg-black/40 border-white/10">
-      <h3 className="text-white/40 font-black uppercase text-[10px] tracking-widest mb-6 border-b border-white/10 pb-4 font-sans justify-between flex items-center">
-        <span>Gunsmith // Attachments</span>
-        {isSuperadmin && (
-          <span className="text-[9px] bg-red-500/10 border border-red-500/30 text-red-500 font-mono px-2 py-0.5 rounded tracking-normal uppercase font-bold">
-            Superadmin Mode
-          </span>
-        )}
-      </h3>
+      <div className="mb-6 border-b border-white/10 pb-4 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-lg font-black text-white">Gunsmith</h3>
+        <div className="flex items-center gap-2">
+          {isSuperadmin && <span className="text-[11px] bg-red-500/10 border border-red-500/30 text-red-400 px-2 py-1 rounded-lg font-bold">Superadmin</span>}
+          {isModified && (
+            <button type="button" onClick={() => onChange(toSetup({}))} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white transition-colors cursor-pointer">
+              <RotateCcw size={13} /> {de ? 'Alle abnehmen' : 'Remove all'}
+            </button>
+          )}
+        </div>
+      </div>
 
       <div className="flex flex-col md:flex-row gap-6 font-sans">
         <div className="w-full md:w-1/3 space-y-2">
-          {slots.map(s => {
-            const isActive = activeSlot === s.id;
-            const isMulti = s.id === 'Overbarrel';
-            const equippedItems = getEquippedItemForSlot(s.id);
-            const hasAttachment = isMulti ? (equippedItems && equippedItems.length > 0) : !!equippedItems;
-
-            let displayText = 'No Attachment';
-            if (hasAttachment) {
-              displayText = isMulti ? equippedItems.map(a => a.name).join(' + ') : equippedItems.name;
-            }
-
+          {slots.map(slot => {
+            const isActive = activeSlot === slot;
+            const item = mounted[slot];
+            const SlotIcon = SLOT_ICONS[slot];
             return (
               <button
-                key={s.id}
+                key={slot}
                 type="button"
-                onClick={() => setActiveSlot(isActive ? null : s.id)}
-                className={`w-full flex items-center justify-between p-3 md:p-4 rounded-xl border transition-all ${isActive ? 'bg-red-600/10 border-red-500/30' : 'bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/20'}`}
+                data-gunsmith-slot={slot}
+                aria-expanded={isActive}
+                onClick={() => openSlot(isActive ? null : slot)}
+                className={`w-full flex items-center justify-between p-3 md:p-4 rounded-xl border transition-colors cursor-pointer ${isActive ? 'bg-red-600/10 border-red-500/30' : 'bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/20'}`}
               >
-                <div className="flex items-center gap-3 overflow-hidden w-full pr-2">
-                  <s.icon size={16} className={`shrink-0 ${isActive ? 'text-red-500' : (hasAttachment ? 'text-white' : 'text-white/40')}`} />
-                  <div className="text-left overflow-hidden flex-1">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-white/40 font-sans">{s.label}</p>
-                    <p className={`text-xs md:text-sm font-bold uppercase tracking-tight truncate font-sans ${hasAttachment ? 'text-white' : 'text-white/20'}`}>
-                      {displayText}
-                    </p>
+                <div className="flex items-center gap-3 min-w-0 pr-2">
+                  <SlotIcon size={16} className={`shrink-0 ${isActive ? 'text-red-500' : item ? 'text-white' : 'text-white/40'}`} />
+                  <div className="text-left min-w-0">
+                    <p className="text-xs text-white/60">{SLOT_NAMES[slot][de ? 'de' : 'en']}</p>
+                    <p className={`text-sm font-bold truncate ${item ? 'text-white' : 'text-white/45'}`}>{item ? fittingName(item, language) : de ? 'Standard' : 'As issued'}</p>
                   </div>
                 </div>
-                <ChevronRight size={16} className={`shrink-0 transition-transform duration-300 ${isActive ? 'rotate-90 text-red-500' : 'text-white/20'}`} />
+                <ChevronRight size={16} className={`shrink-0 transition-transform duration-300 ${isActive ? 'rotate-90 text-red-500' : 'text-white/30'}`} />
               </button>
             );
           })}
+          <p className="pt-2 text-xs leading-relaxed text-white/60">{savedNote}</p>
         </div>
 
-        <div className="w-full md:w-2/3">
+        <div ref={optionsRef} className="w-full md:w-2/3 scroll-mt-24">
           <AnimatePresence mode="wait">
             {activeSlot ? (
               <motion.div
@@ -241,77 +173,47 @@ export const WeaponGunsmith = ({
                 initial={{ opacity: 0, x: 20 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
+                transition={{ duration: 0.15 }}
                 className="grid grid-cols-1 sm:grid-cols-2 gap-3"
               >
                 <button
                   type="button"
-                  onClick={() => handleEquip(activeSlot, null)}
-                  className={`p-4 rounded-xl border text-left flex flex-col gap-1 transition-all font-sans ${(activeSlot === 'Overbarrel' ? (!getEquippedItemForSlot(activeSlot) || getEquippedItemForSlot(activeSlot).length === 0) : !getEquippedItemForSlot(activeSlot))
-                      ? 'bg-white/10 border-white/30'
-                      : 'bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/20'
-                    }`}
+                  aria-pressed={!mounted[activeSlot]}
+                  onClick={() => mount(activeSlot, null)}
+                  className={`p-4 rounded-xl border text-left flex flex-col gap-1 transition-colors cursor-pointer ${!mounted[activeSlot] ? 'bg-red-600/20 border-red-500/50' : 'bg-white/5 border-white/5 hover:bg-white/10 hover:border-white/20'}`}
                 >
-                  <span className="font-bold text-sm text-white uppercase">No Attachment</span>
-                  <span className="text-xs text-white/40">Standardkonfiguration</span>
+                  <span className="font-bold text-sm text-white">{de ? 'Standard' : 'As issued'}</span>
+                  <span className="text-xs text-white/60">{de ? 'Ohne Aufsatz' : 'No attachment'}</span>
                 </button>
 
-                {activeAttachments.map(att => {
-                  const isMulti = activeSlot === 'Overbarrel';
-                  const equippedItemForThisSlot = getEquippedItemForSlot(activeSlot);
-                  const isEquipped = isMulti
-                    ? (equippedItemForThisSlot || []).some(a => a.id === att.id)
-                    : equippedItemForThisSlot?.id === att.id;
-                  
-                  const isCustom = typeof att.id === 'string' && att.id.startsWith('custom_att_');
-
+                {optionsOf(activeSlot).map(item => {
+                  const isMounted = mounted[activeSlot]?.id === item.id;
+                  const isCustom = item.id.startsWith('custom_att_');
+                  const name = fittingName(item, language);
                   return (
-                    <button
-                      key={att.id}
-                      type="button"
-                      onClick={() => handleEquip(activeSlot, att)}
-                      className={`p-4 rounded-xl border text-left flex flex-col gap-2 transition-all group relative ${isEquipped ? 'bg-red-600/20 border-red-500/50' : 'bg-[#060606]/90 border-white/5 hover:bg-white/5 hover:border-white/15'}`}
-                    >
-                      <div className="flex items-start gap-3 w-full">
-                        {att.image && (
-                          <div className="w-16 h-16 shrink-0 bg-white/5 rounded-lg border border-white/10 p-1 flex items-center justify-center overflow-hidden">
-                            <Img src={att.image} alt={att.name} className="max-w-full max-h-full object-contain" style={{ filter: 'drop-shadow(0px 4px 6px rgba(0,0,0,0.5))' }} />
-                          </div>
-                        )}
-                        <div className="flex flex-col gap-1 w-full overflow-hidden flex-1 h-full min-h-[4rem] justify-between">
-                          <div className="flex justify-between items-start">
-                            <span className="font-bold text-sm text-white uppercase truncate block flex-1 pr-1 font-sans">{att.name}</span>
-                            {isEquipped && <CheckSquare size={14} className="text-red-500 shrink-0 ml-1" />}
-                          </div>
-
-                          {/* Superadmin controls inside cards */}
-                          {isSuperadmin && (
-                            <div className="flex gap-1.5 mt-2 font-sans" onClick={(e) => e.stopPropagation()}>
-                              {isCustom ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => onEditAttachment(att)}
-                                    className="flex items-center gap-1 px-2 py-1 bg-white/10 hover:bg-white/20 text-[9px] uppercase font-bold text-white rounded-lg transition-colors border border-white/10 shrink-0 select-none"
-                                  >
-                                    <Edit size={10} />
-                                    Edit
-                                  </button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteBaseAttachment(att.id, att.name)}
-                                  className="flex items-center gap-1 px-2 py-1 bg-red-600/20 hover:bg-red-600/40 text-[9px] uppercase font-bold text-red-400 rounded-lg transition-colors border border-red-500/20 shrink-0 select-none animate-none"
-                                >
-                                  <Trash2 size={10} />
-                                  Remove
-                                </button>
-                              )}
-                            </div>
+                    <div key={item.id} className={`rounded-xl border overflow-hidden transition-colors ${isMounted ? 'bg-red-600/20 border-red-500/50' : 'bg-[#060606]/90 border-white/5 hover:bg-white/5 hover:border-white/15'}`}>
+                      <button type="button" data-fitting={item.id} aria-pressed={isMounted} onClick={() => mount(activeSlot, item)} className="w-full p-4 text-left flex flex-col gap-2 cursor-pointer">
+                        {item.image && <Img src={item.image} alt="" className="w-full h-20 object-contain" />}
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="font-bold text-sm text-white">{name}</span>
+                          {isMounted && <CheckSquare size={16} className="text-red-400 shrink-0" />}
+                        </span>
+                        <span className="flex flex-wrap gap-1.5">{effectChips(item)}</span>
+                      </button>
+                      {isSuperadmin && (
+                        <div className="px-4 pb-4">
+                          {isCustom ? (
+                            <button type="button" onClick={() => onEditAttachment(item)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-xs font-bold text-white rounded-lg transition-colors border border-white/10 cursor-pointer">
+                              <Edit size={12} /> {de ? 'Bearbeiten' : 'Edit'}
+                            </button>
+                          ) : (
+                            <button type="button" onClick={() => handleDeleteBaseAttachment(item.id, name)} className="flex items-center gap-1.5 px-2.5 py-1.5 bg-red-600/20 hover:bg-red-600/40 text-xs font-bold text-red-300 rounded-lg transition-colors border border-red-500/20 cursor-pointer">
+                              <Trash2 size={12} /> {de ? 'Entfernen' : 'Remove'}
+                            </button>
                           )}
                         </div>
-                      </div>
-                    </button>
+                      )}
+                    </div>
                   );
                 })}
 
@@ -358,7 +260,14 @@ export const WeaponGunsmith = ({
                 className="h-full flex flex-col items-center justify-center text-center p-8 border border-white/5 rounded-xl bg-white/[0.02] min-h-[200px]"
               >
                 <Settings size={32} className="text-white/10 mb-4 animate-[spin_10s_linear_infinite]" />
-                <p className="text-white/40 font-mono text-[10px] uppercase tracking-[0.2em]">Select a slot to modify</p>
+                <p className="text-sm text-white/60">{de ? 'Wähl links einen Platz an der Waffe.' : 'Choose a place on the weapon on the left.'}</p>
+                {estimatedFrom(weaponId) && (
+                  <p className="mt-3 max-w-sm text-xs leading-relaxed text-amber-200/90">
+                    {de
+                      ? `Für diese Waffe gibt es keine vollständige Liste. Die Auswahl ist nach der ähnlichen ${estimatedName || 'Waffe'} geschätzt.`
+                      : `There is no complete list for this weapon. The choice is estimated from the similar ${estimatedName || 'weapon'}.`}
+                  </p>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
