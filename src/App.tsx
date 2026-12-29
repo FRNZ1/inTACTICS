@@ -18,7 +18,7 @@ import {
   db,
   handleFirestoreError,
   OperationType,
-  attemptSuperadminEmailAuth,
+  verifyCloudAdminWithGoogle,
   signOutCloudAuth,
   isQuickAdminWriteReady,
 } from './lib/firebase';
@@ -65,7 +65,8 @@ import { logSuperadminAction } from "./lib/activityLog";
 import { EditModeToggle, EditPill } from "./components/EditModeToggle";
 import { IntelArticle, IntelFeed, buildFeed, type FeedEntry } from "./components/IntelFeed";
 import { splitCardLayout } from "./lib/cardLayout";
-import { hashSecret, isSuperadminSecret } from "./lib/secrets";
+import { useBottomReach } from "./lib/useBottomReach";
+import { hashSecret } from "./lib/secrets";
 import { RON_WEAPONS } from "./data/Armory/ron_weapons.js";
 import { TacticalBlueprint, getMapPlans, DEFAULT_PLANS } from "./data/Maps/objects.tsx";
 import {
@@ -89,8 +90,8 @@ import { MissionObjectives } from "./components/MissionObjectives.tsx";
 import { SwatOperatorUI } from "./components/SwatOperatorUI.tsx";
 import { WeaponGunsmith } from "./components/WeaponGunsmith.tsx";
 import { UnifiedLoadoutEditor, getArmorSlots, getUsedSlots, autoAdjustSlots } from "./components/UnifiedLoadoutEditor.tsx";
-import { getUserSquads, getOperatorByUsername, acceptInboxItem, declineInboxItem, squadIdentity } from "./lib/squadDb";
-import { claimCallsign, cloudCallsign, connectSquadCloud, notifySquadsChanged, publishOperator } from "./lib/squadCloud";
+import { getLocalSquadsRaw, getUserSquads, getOperatorByUsername, acceptInboxItem, declineInboxItem, squadIdentity } from "./lib/squadDb";
+import { claimCallsign, cloudCallsign, connectSquadCloud, notifySquadsChanged, publishOperator, uploadLocalSquads } from "./lib/squadCloud";
 import { useSquads } from "./lib/useSquads";
 import { GoogleLoginButton } from "./components/GoogleLoginButton.tsx";
 import { LegalDialog } from "./components/LegalDialog";
@@ -512,11 +513,9 @@ export default function App() {
 
   const isSuperadminUser = Boolean(
     (currentUser?.username?.toLowerCase() === 'superadminfortac') ||
-    (currentUser?.username?.toLowerCase() === 'franzmichaelb') ||
     (currentUser?.username?.toLowerCase() === 'admin') ||
     (currentUser?.role === 'admin') ||
     (currentUser?.isAdmin) ||
-    (dbUser?.email?.toLowerCase() === 'franzmichaelb@gmail.com') ||
     (dbUser?.email?.toLowerCase().startsWith('superadminfortac')) ||
     (dbUser?.role === 'admin') ||
     (dbUser?.isAdmin) ||
@@ -527,8 +526,7 @@ export default function App() {
         if (!savedUser) return false;
         const parsed = JSON.parse(savedUser);
         const u = parsed.username?.toLowerCase();
-        const em = parsed.email?.toLowerCase();
-        return u === 'superadminfortac' || u === 'franzmichaelb' || u === 'admin' || em === 'franzmichaelb@gmail.com' || parsed.role === 'admin' || parsed.isAdmin === true;
+        return u === 'superadminfortac' || u === 'admin' || parsed.role === 'admin' || parsed.isAdmin === true;
       } catch (_) {
         return false;
       }
@@ -1101,30 +1099,24 @@ export default function App() {
 
   const handleUpdateMap = (updatedMap: any) => {
     let storedUsername = '';
-    let storedEmail = '';
     try {
       const savedUser = appStorage.getItem('INTACTICS_LOGGED_IN_USER');
       if (savedUser) {
         const parsed = JSON.parse(savedUser);
         storedUsername = parsed.username || '';
-        storedEmail = parsed.email || '';
       }
     } catch (_) {}
     const isSuper = Boolean(
       isSuperadminUser ||
       (currentUser?.username?.toLowerCase() === 'superadminfortac') ||
-      (currentUser?.username?.toLowerCase() === 'franzmichaelb') ||
-      (currentUser?.username?.toLowerCase() === 'admin') ||
+        (currentUser?.username?.toLowerCase() === 'admin') ||
       (currentUser?.role === 'admin') ||
       (currentUser?.isAdmin) ||
-      (dbUser?.email?.toLowerCase() === 'franzmichaelb@gmail.com') ||
       (dbUser?.email?.toLowerCase().startsWith('superadminfortac')) ||
       (dbUser?.role === 'admin') ||
       (dbUser?.isAdmin) ||
       (storedUsername.toLowerCase() === 'superadminfortac') ||
-      (storedUsername.toLowerCase() === 'franzmichaelb') ||
       (storedUsername.toLowerCase() === 'admin') ||
-      (storedEmail.toLowerCase() === 'franzmichaelb@gmail.com') ||
       (appStorage.getItem('INTACTICS_ADMIN_MODE') === 'true')
     );
     if (!isSuper) {
@@ -1718,6 +1710,9 @@ export default function App() {
   // Mobile immersive view states and persistent scroll details
   const [isMobileNavOpen, setIsMobileNavOpen] = useState<boolean>(false);
   const [isMobileControlsVisible, setIsMobileControlsVisible] = useState<boolean>(true);
+  // How far the bar and the selection menu reach up from the bottom of a phone screen.
+  const [measureBar, barTop] = useBottomReach(64);
+  const [measureMenu, menuTop] = useBottomReach(230);
   const [activeMapIndex, setActiveMapIndex] = useState<number>(0);
   // Photo position of each map card on the phone, so one card never shows the counter of another.
   const [shotIndexByMap, setShotIndexByMap] = useState<Record<string, number>>({});
@@ -1727,6 +1722,13 @@ export default function App() {
     setShotIndexByMap(prev => (prev[mapId] || 0) === index ? prev : { ...prev, [mapId]: index });
   };
   const isFirstShotOpen = !activeCardId || !shotIndexByMap[activeCardId];
+  const isMapMenuOpen = isFooterInView || (isMobileControlsVisible && !isScrollingDown && isFirstShotOpen);
+  /** The title of a map on phones always stands just above whichever menu is open. */
+  const cardTextBottom = (mapId: string) => {
+    const isBelowMenu = isMapMenuOpen && !shotIndexByMap[mapId];
+    if (isBelowMenu && isSearchFocused) return '48vh';
+    return `${(isBelowMenu ? menuTop : barTop) + 12}px`;
+  };
   const [isSearchFocused, setIsSearchFocused] = useState<boolean>(false);
 
   const [mapDetailsScrolls, setMapDetailsScrolls] = useState<Record<string, number>>(() => {
@@ -2945,7 +2947,10 @@ export default function App() {
       setAuthError(connection.message);
       return;
     }
+    openCallsignAccount(callsign);
+  };
 
+  const openCallsignAccount = (callsign: string) => {
     const accounts = getLocalAccounts();
     if (!accounts[callsign]) {
       // Signing in with a password stays impossible for this account, because it has none.
@@ -2963,6 +2968,21 @@ export default function App() {
     }
     openAccount(accounts[callsign]);
   };
+
+  // Whoever already has an account here keeps its name as callsign and is not asked for it again.
+  const [callsignError, setCallsignError] = useState('');
+  const claimingRef = useRef('');
+  useEffect(() => {
+    const name = currentUser?.username;
+    if (squadCloudState !== 'needs-callsign' || !isSignedIn || !name || name === 'superadminfortac') return;
+    const attempt = `${auth?.currentUser?.uid}/${name}`;
+    if (claimingRef.current === attempt) return;
+    claimingRef.current = attempt;
+    claimCallsign(name).then(async answer => {
+      setCallsignError(answer.success ? '' : answer.message);
+      if (answer.success) await uploadLocalSquads(Object.values(getLocalSquadsRaw()), name);
+    });
+  }, [squadCloudState, isSignedIn, currentUser?.username]);
 
   /** Shows a stored account as the signed-in one. */
   const openAccount = (record: any) => {
@@ -2984,13 +3004,17 @@ export default function App() {
     setPassword('');
   };
 
+  /** The superadmin has no password: the Google account decides. */
+  const isSuperadminLogin = username.trim().toLowerCase() === 'superadminfortac';
+
   const handleAuthSubmit = async (e) => {
     e.preventDefault();
     setAuthError('');
 
     const inputUsername = username.trim().toLowerCase();
     if (inputUsername === 'superadminfortac') {
-      if (await isSuperadminSecret(password)) {
+      const access = await verifyCloudAdminWithGoogle();
+      if (access.success) {
         const savedUserSnapshot = { username: 'superadminfortac', pbUrl: null };
         setCurrentUser(savedUserSnapshot);
         setDbUser({ uid: `local_superadminfortac`, email: `superadminfortac@intactics.user`, isAnonymous: false });
@@ -3019,15 +3043,13 @@ export default function App() {
         setLoadoutPresets(userRecord.loadoutPresets || {});
         setUserBlueprints(userRecord.userBlueprints || {});
 
-        attemptSuperadminEmailAuth(password).catch(() => {});
-
         setShowAuthModal(false);
         setShowProfileModal(true);
         setUsername('');
         setPassword('');
         return;
       } else {
-        setAuthError("Incorrect password for superadminfortac.");
+        setAuthError(access.message);
         return;
       }
     }
@@ -3047,7 +3069,7 @@ export default function App() {
 
     try {
       if (authMode === 'register') {
-        if (accounts[cleanUsername] || ['admin', 'franzmichaelb'].includes(cleanUsername)) {
+        if (accounts[cleanUsername] || ['admin', 'superadmin'].includes(cleanUsername)) {
           setAuthError(language === 'de' ? 'Dieser Operator-Rufname ist bereits vergeben!' : 'This callsign is already taken.');
           return;
         }
@@ -4341,7 +4363,7 @@ export default function App() {
                 </div>
 
                 {/* Mobile Version: Immersive Full-Screen Snap Scroll */}
-                <div className="md:hidden fixed inset-0 z-0 w-screen h-screen overflow-hidden bg-black">
+                <div className="md:hidden fixed inset-x-0 top-0 z-0 w-screen h-[100dvh] overflow-hidden bg-black">
                   <div
                     id="ron-maps-mobile-container"
                     onScroll={(e) => handleMobileScroll(e, currentMaps)}
@@ -4416,9 +4438,7 @@ export default function App() {
                             {/* Physical sliding titles attached inside the card so they are physically 'mitgezogen' as you scroll away */}
                             <motion.div
                               animate={{
-                                bottom: (isMobileControlsVisible && !shotIndexByMap[m.id])
-                                  ? (isSearchFocused ? "48vh" : "260px")
-                                  : "84px",
+                                bottom: cardTextBottom(m.id),
                                 opacity: 1
                               }}
                               className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
@@ -4445,7 +4465,7 @@ export default function App() {
                       return (
                         <div key={`${m.id}-${idx}`} className="flex-shrink-0 w-full relative" style={{ height: '200%' }}>
                           {/* Pinned Map Background: stays in place while scrolling between Stage 1 and Stage 2 */}
-                          <div className="sticky top-0 w-full h-screen overflow-hidden">
+                          <div className="sticky top-0 w-full h-[100dvh] overflow-hidden">
                             <div 
                               className="absolute inset-0 w-full h-full flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
                               onScroll={(e) => {
@@ -4475,19 +4495,17 @@ export default function App() {
                             <div className="absolute top-0 inset-x-0 h-40 bg-gradient-to-b from-black/50 to-transparent pointer-events-none" />
                           </div>
 
-                          {/* Stage 1: Last Map view (aligned with top of container via -mt-[100vh]) */}
+                          {/* Stage 1: Last Map view (aligned with top of container via -mt-[100dvh]) */}
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
                               handleMapClick(m);
                             }}
-                            className="snap-start w-full h-screen relative -mt-[100vh] cursor-pointer outline-none"
+                            className="snap-start w-full h-[100dvh] relative -mt-[100dvh] cursor-pointer outline-none"
                           >
                             <motion.div
                               animate={{
-                                bottom: (isMobileControlsVisible && !shotIndexByMap[m.id])
-                                  ? (isSearchFocused ? "48vh" : "260px")
-                                  : "84px",
+                                bottom: cardTextBottom(m.id),
                                 opacity: 1
                               }}
                               className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
@@ -4510,7 +4528,7 @@ export default function App() {
 
                           {/* Stage 2: Liquid Glass Footer View - scrolls UP onto the frozen map to top edge */}
                           <div 
-                            className="snap-start w-full h-screen relative flex flex-col justify-start pt-16 px-4 pointer-events-auto"
+                            className="snap-start w-full h-[100dvh] relative flex flex-col justify-start pt-16 px-4 pointer-events-auto"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="max-w-sm mx-auto w-full">
@@ -4960,6 +4978,7 @@ export default function App() {
                     animate={{ y: 0, opacity: 1 }}
                     exit={{ y: 70, opacity: 0 }}
                     transition={{ type: "spring", damping: 26, stiffness: 280 }}
+                    ref={measureMenu}
                     className="fixed bottom-20 left-3 right-3 sm:left-4 sm:right-4 z-50 bg-[#020202]/90 backdrop-blur-[35px] border border-white/15 rounded-2xl p-3 flex flex-col gap-2.5 shadow-[0_25px_50px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.08)] max-w-sm mx-auto"
                   >
                     {/* Search Input Row with Menu Button */}
@@ -5884,7 +5903,7 @@ export default function App() {
             </div>
 
             {/* Mobile View remains intact */}
-            <div className="md:hidden fixed inset-0 z-0 w-screen h-screen overflow-hidden bg-black">
+            <div className="md:hidden fixed inset-x-0 top-0 z-0 w-screen h-[100dvh] overflow-hidden bg-black">
               <div
                 id="pubg-maps-mobile-container"
                 onScroll={(e) => {
@@ -5979,9 +5998,7 @@ export default function App() {
                               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35 pointer-events-none" />
                               <motion.div
                                 animate={{
-                                  bottom: (isMobileControlsVisible && !shotIndexByMap[m.id])
-                                    ? (isSearchFocused ? "48vh" : "300px")
-                                    : "84px",
+                                  bottom: cardTextBottom(m.id),
                                   opacity: 1
                                 }}
                                 className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
@@ -6008,7 +6025,7 @@ export default function App() {
                         return (
                           <div key={`${m.id}-${idx}`} className="flex-shrink-0 w-full relative" style={{ height: '200%' }}>
                             {/* Pinned Map Background: stays in place while scrolling between Stage 1 and Stage 2 */}
-                            <div className="sticky top-0 w-full h-screen overflow-hidden">
+                            <div className="sticky top-0 w-full h-[100dvh] overflow-hidden">
                               <div
                                 className="absolute inset-0 w-full h-full flex overflow-x-auto snap-x snap-mandatory no-scrollbar"
                                 onScroll={(e) => {
@@ -6026,19 +6043,17 @@ export default function App() {
                               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35 pointer-events-none" />
                             </div>
 
-                            {/* Stage 1: Last Map view (aligned with top of container via -mt-[100vh]) */}
+                            {/* Stage 1: Last Map view (aligned with top of container via -mt-[100dvh]) */}
                             <div
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleMapClick(m);
                               }}
-                              className="snap-start w-full h-screen relative -mt-[100vh] cursor-pointer outline-none"
+                              className="snap-start w-full h-[100dvh] relative -mt-[100dvh] cursor-pointer outline-none"
                             >
                               <motion.div
                                 animate={{
-                                  bottom: (isMobileControlsVisible && !shotIndexByMap[m.id])
-                                    ? (isSearchFocused ? "48vh" : "300px")
-                                    : "84px",
+                                  bottom: cardTextBottom(m.id),
                                   opacity: 1
                                 }}
                                 className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
@@ -6061,7 +6076,7 @@ export default function App() {
 
                             {/* Stage 2: Liquid Glass Footer View - scrolls UP onto the frozen map to top edge */}
                             <div 
-                              className="snap-start w-full h-screen relative flex flex-col justify-start pt-16 px-4 pointer-events-auto"
+                              className="snap-start w-full h-[100dvh] relative flex flex-col justify-start pt-16 px-4 pointer-events-auto"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <div className="max-w-sm mx-auto w-full">
@@ -6491,6 +6506,7 @@ export default function App() {
                     animate={{ y: 0, opacity: 1 }}
                     exit={{ y: 70, opacity: 0 }}
                     transition={{ type: "spring", damping: 26, stiffness: 280 }}
+                    ref={measureMenu}
                     className="fixed bottom-20 left-3 right-3 sm:left-4 sm:right-4 z-50 bg-[#020202]/90 backdrop-blur-[35px] border border-white/15 rounded-2xl p-3 flex flex-col gap-2.5 shadow-[0_25px_50px_rgba(0,0,0,0.85),inset_0_1px_1px_rgba(255,255,255,0.08)] max-w-sm mx-auto"
                   >
                     {/* Controls Row: Search input with Focus Action, Compare button & Drawer Menu button */}
@@ -6678,7 +6694,7 @@ export default function App() {
             </div>
 
             {/* Mobile Version: Immersive Full-Screen Snap Scroll */}
-            <div className="md:hidden fixed inset-0 z-0 w-screen h-screen overflow-hidden bg-black">
+            <div className="md:hidden fixed inset-x-0 top-0 z-0 w-screen h-[100dvh] overflow-hidden bg-black">
               <div
                 id="pubg-maps-mobile-container"
                 onScroll={(e) => {
@@ -6745,9 +6761,7 @@ export default function App() {
                         {/* Physical sliding titles attached inside the card so they are physically 'mitgezogen' as you scroll away */}
                         <motion.div
                           animate={{
-                            bottom: (isMobileControlsVisible && !shotIndexByMap[m.id] && activeMapIndex === currentPubgMaps.indexOf(m))
-                              ? (isSearchFocused ? "48vh" : "210px")
-                              : "82px",
+                            bottom: cardTextBottom(m.id),
                             opacity: 1
                           }}
                           className="absolute left-6 right-6 z-30 text-left pointer-events-none select-none drop-shadow-[0_2px_12px_rgba(0,0,0,1)] flex flex-col"
@@ -6970,7 +6984,7 @@ export default function App() {
           <div className="absolute top-0 inset-x-0 h-[1px] bg-gradient-to-r from-transparent via-white/25 to-transparent opacity-70" />
         </motion.div>
 
-        <header className="fixed md:top-8 max-md:bottom-4 max-md:left-1/2 max-md:-translate-x-1/2 max-md:w-[calc(100vw-1.5rem)] max-md:max-w-[460px] left-0 right-0 z-[1000] flex items-center justify-center gap-1.5 sm:gap-2 md:gap-3 px-2 sm:px-3 md:px-6 pointer-events-none h-[46px]">
+        <header ref={measureBar} className="fixed md:top-8 max-md:bottom-4 max-md:left-1/2 max-md:-translate-x-1/2 max-md:w-[calc(100vw-1.5rem)] max-md:max-w-[460px] left-0 right-0 z-[1000] flex items-center justify-center gap-1.5 sm:gap-2 md:gap-3 px-2 sm:px-3 md:px-6 pointer-events-none h-[46px]">
           {/* Mobile Drawer Trigger Button in bottom bar */}
           <motion.button 
             initial={{ y: 50, opacity: 0 }}
@@ -7117,6 +7131,8 @@ export default function App() {
               setAuthMode={setAuthMode}
               handleAuth={handleAuthSubmit}
               handleGoogleLogin={handleGoogleLogin}
+              openCallsignAccount={openCallsignAccount}
+              callsignError={callsignError}
               username={username}
               setUsername={setUsername}
               password={password}
@@ -7524,6 +7540,7 @@ export default function App() {
                     />
                   </div>
 
+                  {!isSuperadminLogin && (
                   <div>
                     <label className="block text-[9px] font-black uppercase tracking-widest text-white/50 mb-1.5 font-mono">
                       Passwort
@@ -7537,6 +7554,7 @@ export default function App() {
                       className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-white/20 focus:outline-none focus:border-blue-500 transition-colors font-mono"
                     />
                   </div>
+                  )}
 
                   {authError && (
                     <div className="bg-red-500/10 border border-red-500/30 text-red-500 p-3 rounded-xl text-xs flex items-center gap-2 font-mono">
@@ -7549,11 +7567,11 @@ export default function App() {
                     type="submit"
                     className="w-full py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-black italic uppercase tracking-widest text-xs rounded-xl shadow-lg transition-transform hover:scale-[1.02]"
                   >
-                    {authMode === 'login' ? 'EINSATZBEITRITT (LOGIN)' : 'DIENSTBEANTRAGUNG (REGISTRIEREN)'}
+                    {isSuperadminLogin ? (language === 'de' ? 'Mit Google anmelden' : 'Sign in with Google') : authMode === 'login' ? 'EINSATZBEITRITT (LOGIN)' : 'DIENSTBEANTRAGUNG (REGISTRIEREN)'}
                   </button>
                 </form>
 
-                <GoogleLoginButton onClick={handleGoogleLogin} />
+                {!isSuperadminLogin && <GoogleLoginButton onClick={handleGoogleLogin} />}
 
                 <div className="mt-6 border-t border-white/5 pt-4 text-center">
                   <button

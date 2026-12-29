@@ -5,7 +5,7 @@ import {
   signInWithPopup,
   signInWithCredential,
   connectAuthEmulator,
-  signInWithEmailAndPassword,
+  onAuthStateChanged,
   signOut,
   type Auth,
   type User
@@ -14,10 +14,12 @@ import {
   getFirestore,
   connectFirestoreEmulator,
   doc,
+  deleteDoc,
   getDoc,
   getDocFromServer,
   type Firestore
 } from 'firebase/firestore';
+import { appStorage } from './appStorage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 export enum OperationType {
@@ -46,7 +48,6 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export const ADMIN_EMAIL = 'franzmichaelb@gmail.com';
 export const FIREBASE_CONSOLE_AUTH_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 export const FIREBASE_CONSOLE_DB_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data`;
 
@@ -80,15 +81,7 @@ export function handleFirestoreError(
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
       emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
     },
     operationType,
     path,
@@ -119,64 +112,54 @@ testConnection();
 export interface CloudAdminStatus {
   authorized: boolean;
   uid: string | null;
-  email: string | null;
-  emailVerified: boolean;
-  method: 'google' | 'admin_doc' | null;
 }
 
+/** Fired once it is known whether the connected Google account is the superadmin's. */
+export const ADMIN_EVENT = 'intactics-admin';
+const REMEMBERED_ADMIN = 'INTACTICS_ADMIN_UID';
+const ADMIN_ANSWER_TIME = 8000;
+let adminUid: string | null = null;
+
+/**
+ * Asks the database, so that neither an address nor a password has to be in this public code.
+ * Only the superadmin may delete in `admins`. The entry does not exist, so nothing is ever deleted.
+ */
+async function askForAdminRights(user: User): Promise<boolean> {
+  const refused = 'refused';
+  const answer = await Promise.race([
+    deleteDoc(doc(db, 'admins', 'rights-check')).then(() => true, error => (error?.code === 'permission-denied' ? refused : null)),
+    new Promise<null>(resolve => setTimeout(() => resolve(null), ADMIN_ANSWER_TIME)),
+  ]);
+  if (answer === true) appStorage.setItem(REMEMBERED_ADMIN, user.uid);
+  if (answer === refused && appStorage.getItem(REMEMBERED_ADMIN) === user.uid) appStorage.removeItem(REMEMBERED_ADMIN);
+  // Without an answer (offline) the last known one counts. The rules decide about every write anyway.
+  return answer === null ? appStorage.getItem(REMEMBERED_ADMIN) === user.uid : answer === true;
+}
+
+let lastCheck: { uid: string; result: Promise<boolean> } | null = null;
 export async function checkCloudAdminStatus(userOverride?: User | null): Promise<CloudAdminStatus> {
   const user = userOverride !== undefined ? userOverride : auth.currentUser;
-  if (!user) {
-    return { authorized: false, uid: null, email: null, emailVerified: false, method: null };
+  if (!user?.emailVerified) return { authorized: false, uid: user?.uid || null };
+  if (lastCheck?.uid !== user.uid) lastCheck = { uid: user.uid, result: askForAdminRights(user) };
+  const authorized = await lastCheck.result;
+  if (auth.currentUser?.uid === user.uid) {
+    const isNew = adminUid !== (authorized ? user.uid : null);
+    adminUid = authorized ? user.uid : null;
+    if (!authorized) lastCheck = null;
+    if (isNew) window.dispatchEvent(new Event(ADMIN_EVENT));
   }
-
-  if (
-    user.email &&
-    user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
-    user.emailVerified === true
-  ) {
-    return {
-      authorized: true,
-      uid: user.uid,
-      email: user.email,
-      emailVerified: true,
-      method: 'google',
-    };
-  }
-
-  try {
-    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-    if (adminSnap.exists() && adminSnap.data()?.role === 'superadmin') {
-      return {
-        authorized: true,
-        uid: user.uid,
-        email: user.email || null,
-        emailVerified: Boolean(user.emailVerified),
-        method: 'admin_doc',
-      };
-    }
-  } catch {
-    // Non-admin or unauthenticated read ignored cleanly
-  }
-
-  return {
-    authorized: false,
-    uid: user.uid,
-    email: user.email || null,
-    emailVerified: Boolean(user.emailVerified),
-    method: null,
-  };
+  return { authorized, uid: user.uid };
 }
+onAuthStateChanged(auth, user => {
+  if (user) checkCloudAdminStatus(user);
+  else {
+    adminUid = null;
+    lastCheck = null;
+    window.dispatchEvent(new Event(ADMIN_EVENT));
+  }
+});
 
-export function isQuickAdminWriteReady(): boolean {
-  const user = auth.currentUser;
-  if (!user) return false;
-  return Boolean(
-    user.email &&
-      user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase() &&
-      user.emailVerified === true
-  );
-}
+export const isQuickAdminWriteReady = (): boolean => Boolean(auth.currentUser && auth.currentUser.uid === adminUid);
 
 export async function verifyCloudAdminWithGoogle(): Promise<{
   success: boolean;
@@ -184,20 +167,20 @@ export async function verifyCloudAdminWithGoogle(): Promise<{
   message: string;
 }> {
   try {
-    const cred = await signInWithGooglePopup();
-    const status = await checkCloudAdminStatus(cred.user);
+    const user = isQuickAdminWriteReady() ? auth.currentUser! : (await signInWithGooglePopup()).user;
+    const status = await checkCloudAdminStatus(user);
     if (!status.authorized) {
       await signOut(auth).catch(() => {});
       return {
         success: false,
-        status: { authorized: false, uid: null, email: cred.user.email || null, emailVerified: false, method: null },
-        message: `Das Konto "${cred.user.email || 'Unbekannt'}" hat keine Superadmin-Schreibrechte. Bitte melde dich mit ${ADMIN_EMAIL} an.`,
+        status: { authorized: false, uid: null },
+        message: 'Dieses Google-Konto hat keine Superadmin-Rechte.',
       };
     }
     return {
       success: true,
       status,
-      message: `Cloud-Schreibrecht aktiviert (${status.email || status.uid}).`,
+      message: 'Cloud-Schreibrecht aktiviert.',
     };
   } catch (error: any) {
     const code = error?.code || '';
@@ -220,16 +203,6 @@ export async function verifyCloudAdminWithGoogle(): Promise<{
       status: await checkCloudAdminStatus(),
       message: error?.message || 'Cloud-Verifizierung fehlgeschlagen.',
     };
-  }
-}
-
-export async function attemptSuperadminEmailAuth(password: string): Promise<boolean> {
-  try {
-    const cred = await signInWithEmailAndPassword(auth, 'superadminfortac@intactics.user', password);
-    const status = await checkCloudAdminStatus(cred.user);
-    return status.authorized;
-  } catch {
-    return false;
   }
 }
 

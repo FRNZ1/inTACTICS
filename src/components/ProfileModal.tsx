@@ -29,7 +29,6 @@ import {
   auth,
   checkCloudAdminStatus,
   verifyCloudAdminWithGoogle,
-  ADMIN_EMAIL,
   FIREBASE_CONSOLE_AUTH_URL,
   type CloudAdminStatus
 } from '../lib/firebase';
@@ -44,7 +43,7 @@ import {
 export const ProfileModal = ({
   isOpen, onClose, user, authMode, setAuthMode, handleAuth, handleGoogleLogin,
   username, setUsername, password, setPassword, authError,
-  handleLogout, mapProgress, setActiveTab, initialSubTab,
+  handleLogout, openCallsignAccount, callsignError, mapProgress, setActiveTab, initialSubTab,
   onUpdateParentLoadout = undefined,
   localCloudSnapshot = undefined
 }: any) => {
@@ -64,13 +63,7 @@ export const ProfileModal = ({
   const [showActivityLog, setShowActivityLog] = useState<boolean>(false);
   const [userDeleteConfirm, setUserDeleteConfirm] = useState<{ isOpen: boolean; username: string } | null>(null);
   const [adminSearchQuery, setAdminSearchQuery] = useState<string>('');
-  const [cloudStatus, setCloudStatus] = useState<CloudAdminStatus>({
-    authorized: false,
-    uid: null,
-    email: null,
-    emailVerified: false,
-    method: null
-  });
+  const [cloudStatus, setCloudStatus] = useState<CloudAdminStatus>({ authorized: false, uid: null });
   const [isSyncingCloud, setIsSyncingCloud] = useState<boolean>(false);
   const [isVerifyingCloud, setIsVerifyingCloud] = useState<boolean>(false);
   const [cloudSyncReport, setCloudSyncReport] = useState<CloudSyncReport | null>(null);
@@ -106,6 +99,8 @@ export const ProfileModal = ({
       window.removeEventListener('intactics-cloud-status', onPendingEvt);
     };
   }, [isSuperadmin, isOpen]);
+
+  const isSuperadminLogin = username?.trim().toLowerCase() === 'superadminfortac';
 
   const handleVerifyCloudAccess = async () => {
     setIsVerifyingCloud(true);
@@ -441,16 +436,18 @@ export const ProfileModal = ({
                 <label className="block text-[10px] font-black uppercase tracking-widest text-white/60 mb-2">{t('auth_callsign', 'Operator Callsign (Username)')}</label>
                 <input type="text" required value={username} onChange={(e) => setUsername(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-white font-mono text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="e.g. striker_01" />
               </div>
+              {!isSuperadminLogin && (
               <div>
                 <label className="block text-[10px] font-black uppercase tracking-widest text-white/60 mb-2">{t('auth_password', 'Access Encryption (Password)')}</label>
                 <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-xl p-3 text-white font-mono text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none" placeholder="••••••••" />
               </div>
+              )}
               {authError && <p className="text-red-400 text-[10px] font-black uppercase tracking-wider">{authError}</p>}
               <button type="submit" className="w-full bg-blue-600 hover:bg-blue-500 text-white font-black uppercase tracking-widest text-xs py-3 rounded-xl transition-all shadow-lg shadow-blue-600/20 hover:scale-[1.02] cursor-pointer">
-                {authMode === 'login' ? t('auth_btn_login', 'Authenticate') : t('auth_btn_register', 'Register Operator')}
+                {isSuperadminLogin ? t('auth_google', 'Sign in with Google') : authMode === 'login' ? t('auth_btn_login', 'Authenticate') : t('auth_btn_register', 'Register Operator')}
               </button>
             </form>
-            <div className="max-w-sm mx-auto w-full"><GoogleLoginButton onClick={handleGoogleLogin} /></div>
+            {!isSuperadminLogin && <div className="max-w-sm mx-auto w-full"><GoogleLoginButton onClick={handleGoogleLogin} /></div>}
             <button onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')} className="w-full text-[10px] text-white/40 hover:text-white uppercase font-black tracking-[0.2em] transition-all cursor-pointer">
               {authMode === 'login' ? t('auth_switch_to_reg', 'New to territory? Request service number') : t('auth_switch_to_login', 'Already registered? Report for duty')}
             </button>
@@ -747,7 +744,7 @@ export const ProfileModal = ({
               {/* SQUADS TAB - JOIN AND LEAD MULTIPLE SQUADS */}
               {activeSubTab === 'squads' && (
                 <div className="space-y-6 animate-fadeIn">
-                  <SquadConnect key={currentUsername} localName={currentUsername} language={language} />
+                  <SquadConnect key={currentUsername} localName={currentUsername} language={language} onOpenCallsign={openCallsignAccount} callsignError={callsignError} />
                   {/* Active Squad Details */}
                   {activeSquad ? (
                     <div className="space-y-6">
@@ -1009,7 +1006,7 @@ export const ProfileModal = ({
               {/* SEARCH OPERATORS TAB - SEARCH AND ADD FRIENDS OR INVITE TO SQUAD */}
               {activeSubTab === 'search' && (
                 <div className="space-y-6 animate-fadeIn">
-                  <SquadConnect key={currentUsername} localName={currentUsername} language={language} />
+                  <SquadConnect key={currentUsername} localName={currentUsername} language={language} onOpenCallsign={openCallsignAccount} callsignError={callsignError} isCallsignHidden />
                   {/* Search box */}
                   <div className="relative">
                     <input
@@ -1244,8 +1241,8 @@ export const ProfileModal = ({
                           </div>
                           <p className="text-[10px] text-white/50 mt-0.5 leading-relaxed">
                             {cloudStatus.authorized
-                              ? `Verbunden als ${cloudStatus.email || cloudStatus.uid}. Alle DLC-Sortierungen und Superadmin-Änderungen werden automatisch für alle Besucher gespeichert.`
-                              : `Besucher lesen automatisch aus der Cloud. Um Superadmin-Änderungen global für alle Nutzer zu speichern, einmalig Cloud-Schreibrecht (${ADMIN_EMAIL}) aktivieren.`}
+                              ? 'Verbunden. Alle DLC-Sortierungen und Superadmin-Änderungen werden automatisch für alle Besucher gespeichert.'
+                              : 'Besucher lesen automatisch aus der Cloud. Um Superadmin-Änderungen für alle Nutzer zu speichern, einmalig das Cloud-Schreibrecht aktivieren.'}
                           </p>
                         </div>
                       </div>

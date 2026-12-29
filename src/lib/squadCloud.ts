@@ -290,7 +290,7 @@ export async function claimCallsign(wanted: string): Promise<Result> {
   if (!user) return fail('Melde dich zuerst mit Google an.', 'Sign in with Google first.');
   if (name.length < 3) return fail('Der Rufname braucht mindestens 3 Zeichen (a-z, 0-9, _).', 'The callsign needs at least 3 characters (a-z, 0-9, _).');
   const taken = fail('Dieser Rufname ist schon vergeben.', 'This callsign is already taken.');
-  if (['admin', 'superadmin', 'superadminfortac', 'franzmichaelb'].includes(name)) return taken;
+  if (['admin', 'superadmin', 'superadminfortac'].includes(name)) return taken;
   return attempt(async () => {
     if ((await getDoc(operatorRef(name))).exists()) return taken;
     const batch = writeBatch(db);

@@ -308,11 +308,9 @@ export const TacticalBlueprint = ({
     // The page decides whether editing is on. Without that information, the rights of the account count.
     const isSuperadmin = isSuperadminProp ?? Boolean(
         dbUser?.email?.toLowerCase().trim().startsWith('superadminfortac') ||
-        dbUser?.email?.toLowerCase().trim() === 'franzmichaelb@gmail.com' ||
         dbUser?.role === 'admin' ||
         dbUser?.isAdmin ||
         currentUsername === 'superadminfortac' ||
-        currentUsername === 'franzmichaelb' ||
         currentUsername === 'admin' ||
         appStorage.getItem('INTACTICS_ADMIN_MODE') === 'true' ||
         (() => {
@@ -321,8 +319,7 @@ export const TacticalBlueprint = ({
                 if (!savedUser) return false;
                 const parsed = JSON.parse(savedUser);
                 const u = parsed.username?.toLowerCase()?.trim();
-                const em = parsed.email?.toLowerCase()?.trim();
-                return u === 'superadminfortac' || u === 'franzmichaelb' || u === 'admin' || em === 'franzmichaelb@gmail.com' || parsed.role === 'admin' || parsed.isAdmin === true;
+                return u === 'superadminfortac' || u === 'admin' || parsed.role === 'admin' || parsed.isAdmin === true;
             } catch (_) {
                 return false;
             }

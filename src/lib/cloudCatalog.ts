@@ -1290,7 +1290,7 @@ export async function syncAllLocalToCloud(
   const canWrite = await assertAdminWriteReady();
   if (!canWrite) {
     report.error =
-      'Cloud-Schreibrecht fehlt: Bitte zuerst einmalig mit dem Admin-Google-Konto (franzmichaelb@gmail.com) verifizieren.';
+      'Cloud-Schreibrecht fehlt: Bitte zuerst mit deinem Admin-Google-Konto verbinden.';
     return report;
   }
 

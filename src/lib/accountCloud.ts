@@ -1,5 +1,5 @@
 import { doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { ADMIN_EMAIL, auth, db } from './firebase';
+import { auth, db, isQuickAdminWriteReady } from './firebase';
 import { cloudCallsign, explainCloudError, isSquadCloudReady } from './squadCloud';
 import { showTacticalToast } from '../components/TacticalGlobalToast';
 
@@ -16,7 +16,7 @@ let hasWarned = false;
 export function accountSpace(username?: string | null): '' | 'Admin' | null {
   const user = auth?.currentUser;
   if (!db || !username || !user?.emailVerified) return null;
-  if (username === 'superadminfortac') return user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() ? 'Admin' : null;
+  if (username === 'superadminfortac') return isQuickAdminWriteReady() ? 'Admin' : null;
   return isSquadCloudReady() && cloudCallsign() === username ? '' : null;
 }
 
