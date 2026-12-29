@@ -236,6 +236,7 @@ export const TacticalBlueprint = ({
     const [activePlan, setActivePlan] = useState('Plan A');
     const [blueprintInvert, setBlueprintInvert] = useState<boolean | null>(null);
     const [activeTeam, setActiveTeam] = useState<Team>('blue');
+    const [arePlansHidden, setArePlansHidden] = useState(false);
     const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
     const [activeTool, setActiveTool] = useState('pan'); // 'pan' | 'move' | 'breach' | 'hold' | 'suspect'
     const [showObjectives, setShowObjectives] = useState(true);
@@ -1215,6 +1216,7 @@ export const TacticalBlueprint = ({
             '=': () => mapView.zoomBy(1.4),
             '-': () => mapView.zoomBy(1 / 1.4),
             f: () => mapView.reset(),
+            h: () => setArePlansHidden(isHidden => !isHidden),
             '?': () => setIsShortcutsOpen(isOpen => !isOpen),
             escape: () => {
                 if (isShortcutsOpen) setIsShortcutsOpen(false);
@@ -1275,10 +1277,10 @@ export const TacticalBlueprint = ({
             if (!prev) return null;
             const ends = { x1: `${prev.x}%`, y1: `${prev.y}%`, x2: `${current.x}%`, y2: `${current.y}%`, vectorEffect: 'non-scaling-stroke' };
             return (
-                <g key={`line-${opName || 'self'}-${team}-${i}`} style={{ filter: 'drop-shadow(0px 2px 4px rgba(0,0,0,0.8))' }}>
-                    {/* Lines of other players lie on a band in the color of that player. */}
-                    {customColorHex && <line {...ends} stroke={customColorHex} strokeWidth={7} strokeOpacity={0.45} strokeLinecap="round" />}
-                    <line {...ends} stroke={getTeamHex(team)} strokeWidth={3} strokeDasharray={customColorHex ? '4,4' : '6,6'} />
+                <g key={`line-${opName || 'self'}-${team}-${i}`} style={{ filter: customColorHex ? undefined : 'drop-shadow(0px 2px 4px rgba(0,0,0,0.8))' }}>
+                    {/* Lines of other players are thin, so that the drawing below stays readable. */}
+                    {customColorHex && <line {...ends} stroke="#000" strokeWidth={4} strokeOpacity={0.45} strokeLinecap="round" />}
+                    <line {...ends} stroke={getTeamHex(team)} strokeWidth={customColorHex ? 2 : 3} strokeDasharray={customColorHex ? undefined : '6,6'} />
                 </g>
             );
         });
@@ -1286,7 +1288,10 @@ export const TacticalBlueprint = ({
 
     const hasDraggedMarkerRef = useRef(false);
     const renderMarkersForTeam = (team: Team, markers, customColorHex?: string, isInteractive = true, opName?: string, author?: string) => {
+        // The name stands once per route, at its start.
+        const labelIndex = Math.max(0, markers.findIndex(m => m.type !== 'suspect'));
         return markers.map((m, mIdx) => {
+            const isPin = m.type === 'move' && !author;
             return (
                 <div
                     key={`marker-${opName || 'self'}-${team}-${m.id ?? mIdx}-${mIdx}`}
@@ -1329,21 +1334,20 @@ export const TacticalBlueprint = ({
                     style={{
                         left: `${m.x}%`,
                         top: `${m.y}%`,
-                        transform: m.type === 'move' 
-                            ? `translate(-50%, -100%) scale(var(--marker-scale, 1))` 
-                            : `translate(-50%, -50%) scale(var(--marker-scale, 1))`,
-                        transformOrigin: m.type === 'move' ? 'bottom center' : 'center center'
+                        transform: `translate(-50%, ${isPin ? '-100%' : '-50%'}) scale(var(--marker-scale, 1))`,
+                        transformOrigin: isPin ? 'bottom center' : 'center center'
                     }}
                     title={author ? `${author}, Team ${TEAM_NAMES[team]}` : say('Doppelklick zum Entfernen, Ziehen zum Bewegen', 'Double-click to remove, drag to move')}
                 >
-                    {author ? (
-                        <div className="relative rounded-full p-1.5 bg-black/75 border-2 shadow-lg" style={{ borderColor: customColorHex }}>
-                            {renderMarkerIcon(m.type, team)}
-                            <span className="absolute -top-2 -right-2 min-w-4 px-1 rounded-full text-[9px] leading-4 font-black text-black text-center" style={{ backgroundColor: customColorHex }}>{author.slice(0, 2).toUpperCase()}</span>
-                        </div>
-                    ) : renderMarkerIcon(m.type, team)}
+                    {!author && renderMarkerIcon(m.type, team)}
+                    {author && (m.type === 'move'
+                        ? <div data-plan-marker className="w-3 h-3 rounded-full border-2 shadow" style={{ backgroundColor: getTeamHex(team), borderColor: customColorHex }} />
+                        : <div data-plan-marker className="p-[3px] rounded-full border bg-black/60 [&>svg]:w-3 [&>svg]:h-3" style={{ borderColor: customColorHex }}>{renderMarkerIcon(m.type, team)}</div>)}
+                    {author && mIdx === labelIndex && (
+                        <span className="absolute left-1/2 bottom-full mb-0.5 -translate-x-1/2 px-1 rounded text-[9px] leading-[14px] font-bold text-black whitespace-nowrap max-w-24 truncate" style={{ backgroundColor: customColorHex }}>{author}</span>
+                    )}
                     {/* Contacts are orange for every team, so a dot tells which team marked them. */}
-                    {m.type === 'suspect' && <span className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-full border border-black" style={{ backgroundColor: getTeamHex(team) }} />}
+                    {m.type === 'suspect' && <span className={`absolute rounded-full border border-black ${author ? '-bottom-px -left-px w-2 h-2' : '-bottom-0.5 -left-0.5 w-2.5 h-2.5'}`} style={{ backgroundColor: getTeamHex(team) }} />}
                 </div>
             );
         });
@@ -1397,6 +1401,7 @@ export const TacticalBlueprint = ({
     if (visibleSharedPlan) planLayers.push({ id: 'shared', author: say('Geteilt', 'Shared'), color: '#d946ef', plan: visibleSharedPlan });
     const previewedRevision = previewRevisionId && squadRevisions.find(r => r.id === previewRevisionId);
     if (previewedRevision) planLayers.push({ id: `rev-${previewRevisionId}`, author: previewedRevision.from, color: '#ffffff', plan: previewedRevision.markers });
+    const shownLayers = isFullscreen && arePlansHidden ? [] : planLayers;
 
 
     // --- FLOOR ITEMS FOR ACTIVE FLOOR ---
@@ -1802,25 +1807,6 @@ export const TacticalBlueprint = ({
             onPointerLeave={handlePointerUp}
             onDoubleClick={handleDoubleClick}
         >
-            {/* Ambient Blurry Backdrop around the map image */}
-            {displayImage && interactive && (
-                <div className="absolute inset-0 overflow-hidden pointer-events-none select-none z-0">
-                    <Img
-                        src={displayImage}
-                        alt=""
-                        aria-hidden="true"
-                        className="w-full h-full object-cover blur-3xl opacity-40 scale-125 filter contrast-125 brightness-75 transition-all duration-500"
-                        draggable={false}
-                    />
-                    <div className="absolute inset-0 bg-black/45 backdrop-blur-2xl" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#020205] via-transparent to-[#020205]/75" />
-                    <div className="absolute inset-0 bg-gradient-to-r from-[#020205]/80 via-transparent to-[#020205]/80" />
-                </div>
-            )}
-
-            {/* Inner blurry edge vignette for soft feathered borders */}
-            {interactive && <div className="absolute inset-0 pointer-events-none z-10 shadow-[inset_0_0_60px_rgba(0,0,0,0.85)] rounded-2xl md:rounded-[2rem]" />}
-
             <div
                 data-map-pan="true"
                 className="absolute inset-0 w-full h-full flex items-center justify-center z-10"
@@ -2078,7 +2064,7 @@ export const TacticalBlueprint = ({
                         
                         {/* --- RENDER SQUAD CO-DRAFTS INTEGRATION --- */}
                         <svg className="absolute inset-0 w-full h-full" style={{ zIndex: 15, overflow: 'visible' }}>
-                            {planLayers.map(layer => TEAMS.map(team => (
+                            {shownLayers.map(layer => TEAMS.map(team => (
                                 <g key={`${layer.id}-${team}`}>{renderTeamLines(team, getFloorData(layer.plan)[team].present, layer.color, layer.id)}</g>
                             )))}
                             {TEAMS.map(team => <g key={team}>{renderTeamLines(team, floorData[team].present, undefined, 'personal')}</g>)}
@@ -2243,7 +2229,7 @@ export const TacticalBlueprint = ({
                             );
                         })}
 
-                        {planLayers.map(layer => TEAMS.map(team => (
+                        {shownLayers.map(layer => TEAMS.map(team => (
                             <React.Fragment key={`${layer.id}-${team}`}>{renderMarkersForTeam(team, getFloorData(layer.plan)[team].present, layer.color, false, layer.id, layer.author)}</React.Fragment>
                         )))}
 
@@ -2654,21 +2640,14 @@ export const TacticalBlueprint = ({
             {/* Interactive Editor Modal */}
             {isFullscreen && (
                 <div className="fixed inset-0 z-[2000] bg-[#020205] flex flex-col animate-fadeIn overflow-hidden">
-                    {/* Atmospheric Blurry Backdrop in Fullscreen Mode */}
-                    {displayImage && (
-                        <div className="absolute inset-0 overflow-hidden pointer-events-none select-none z-0">
-                            <Img
-                                src={displayImage}
-                                alt=""
-                                aria-hidden="true"
-                                className="w-full h-full object-cover blur-3xl opacity-35 scale-125 filter contrast-125 brightness-75 transition-all duration-700"
-                                draggable={false}
-                            />
-                            <div className="absolute inset-0 bg-black/45 backdrop-blur-3xl" />
-                            <div className="absolute inset-0 bg-gradient-to-t from-[#020205] via-transparent to-[#020205]" />
+                    {/* The photo of the mission shines through, as on the page behind. */}
+                    {map?.image && (
+                        <div className="absolute inset-0 pointer-events-none select-none">
+                            <Img src={map.image} alt="" aria-hidden="true" className="w-full h-full object-cover opacity-45" draggable={false} />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[#020205]/70 via-transparent to-[#020205]/60" />
                         </div>
                     )}
-                    
+
                     {/* Editor Header Toolbar - Scrollable on small screens */}
                     <div className="absolute top-3 sm:top-4 left-3 right-3 md:left-1/2 md:right-auto md:-translate-x-1/2 flex items-center gap-1.5 md:gap-2 p-1.5 md:p-2 bg-black/95 backdrop-blur-2xl border border-white/10 rounded-2xl z-[110] shadow-2xl overflow-x-auto overflow-y-hidden max-w-[calc(100vw-1.5rem)] md:max-w-[calc(100vw-4rem)] pointer-events-auto touch-pan-x scrollbar-thin scrollbar-thumb-white/20 select-none">
                         {(objectivesData.length > 0 || entryPoints.length > 0 || allMapPois.length > 0) && (
@@ -3699,12 +3678,21 @@ export const TacticalBlueprint = ({
                     {planLayers.length > 0 && (
                         <div className="absolute bottom-6 left-6 max-w-[calc(100vw-7rem)] bg-black/90 border border-white/15 rounded-2xl px-4 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 z-[110] shadow-xl animate-slideIn pointer-events-auto text-[10px] font-bold text-white">
                             {planLayers.map(layer => (
-                                <span key={layer.id} className="flex items-center gap-1.5">
-                                    <span className="px-1 rounded-full text-[9px] leading-4 font-black text-black" style={{ backgroundColor: layer.color }}>{layer.author.slice(0, 2).toUpperCase()}</span>
+                                <span key={layer.id} className={`flex items-center gap-1.5 ${arePlansHidden ? 'opacity-40' : ''}`}>
+                                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: layer.color }} />
                                     {layer.author}
                                 </span>
                             ))}
-                            <span className="text-white/60 font-normal">{say('Ring = Spieler, Symbol = Team', 'Ring = player, icon = team')}</span>
+                            <button
+                                type="button"
+                                onClick={() => setArePlansHidden(!arePlansHidden)}
+                                aria-pressed={arePlansHidden}
+                                className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
+                                title={`${say('Pläne der anderen ein- oder ausblenden', 'Show or hide the plans of others')} (H)`}
+                            >
+                                {arePlansHidden ? <Eye size={12} /> : <EyeOff size={12} />}
+                                {arePlansHidden ? say('Einblenden', 'Show') : say('Ausblenden', 'Hide')}
+                            </button>
                         </div>
                     )}
 

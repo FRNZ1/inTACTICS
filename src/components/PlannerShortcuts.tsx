@@ -20,6 +20,7 @@ export function PlannerShortcuts({ tools, onClose }: Props) {
     ['← / →', say('Plan wechseln', 'Change plan')],
     ['+ / −', 'Zoom'],
     ['F', say('Ganze Karte zeigen', 'Fit map')],
+    ['H', say('Pläne der anderen aus/ein', 'Plans of others off/on')],
     ['Esc', say('Werkzeug ablegen, dann schließen', 'Drop tool, then close')],
     ['?', say('Diese Liste', 'This list')],
   ];
