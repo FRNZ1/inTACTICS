@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileText, Image as ImageIcon, Images, Layers, Plus, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Image as ImageIcon, Images, Layers, Lock, LockOpen, Plus, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { Img } from './Img';
 import { Field, IconButton, PictureInput, EditorDrawer, TextFields, accentOf, addPictures, completeTexts, inputClass } from './EditorDrawer';
 import { showTacticalToast } from './TacticalGlobalToast';
@@ -61,18 +61,33 @@ export function MapEditorDrawer({ map, isNew = false, baseMap, initialTab = 'cov
   const [planList, setPlanList] = useState<string[]>(plans);
 
   const isDirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(map) || planList.length !== plans.length, [draft, map, planList, plans]);
-  const photos: string[] = draft.screenshots || [];
+  // Photos in `media` stay hidden from players until they saved the outcome of the mission.
+  const before: string[] = draft.screenshots || [];
+  const after: string[] = draft.media || [];
+  const photos = [...before, ...after];
+  const [addsAfter, setAddsAfter] = useState(false);
   const set = (fields: any) => setDraft((prev: any) => ({ ...prev, ...fields }));
 
   const addFiles = (files: File[], use: (pictures: string[]) => void, maxLength: number) => addPictures(files, use, maxLength, tr);
   const setCover = (image: string) => set({ image, imagePosition: 'center' });
   const addPhotos = (added: string[]) =>
-    setDraft((prev: any) => ({ ...prev, screenshots: [...(prev.screenshots || []), ...added.filter(a => !(prev.screenshots || []).includes(a))] }));
+    setDraft((prev: any) => {
+      const known = [...(prev.screenshots || []), ...(prev.media || [])];
+      const list = addsAfter ? 'media' : 'screenshots';
+      return { ...prev, [list]: [...(prev[list] || []), ...added.filter(a => !known.includes(a))] };
+    });
+  const removePhoto = (photo: string) => set({ screenshots: before.filter(p => p !== photo), media: after.filter(p => p !== photo) });
+  const switchPhoto = (photo: string) => {
+    const isAfter = after.includes(photo);
+    set(isAfter
+      ? { screenshots: [...before, photo], media: after.filter(p => p !== photo) }
+      : { screenshots: before.filter(p => p !== photo), media: [...after, photo] });
+  };
 
   const movePhoto = (index: number, step: number) => {
     const next = [...photos];
     [next[index], next[index + step]] = [next[index + step], next[index]];
-    set({ screenshots: next });
+    set({ screenshots: next.slice(0, before.length), media: next.slice(before.length) });
   };
 
   const localized = (base: string, label: string) => ({ base, de: `${base}_de`, en: `${base}_en`, label });
@@ -119,7 +134,7 @@ export function MapEditorDrawer({ map, isNew = false, baseMap, initialTab = 'cov
     const part = String(draft.imagePosition || '').split(' ')[axis];
     return focusWords[part] ?? (Number.isNaN(parseFloat(part)) ? 50 : parseFloat(part));
   });
-  const coverChoices = photos.filter(photo => photo !== draft.image).slice(0, 12);
+  const coverChoices = before.filter(photo => photo !== draft.image).slice(0, 12);
 
   return (
     <EditorDrawer
@@ -217,6 +232,12 @@ export function MapEditorDrawer({ map, isNew = false, baseMap, initialTab = 'cov
       {tab === 'photos' && (
         <>
           <PictureInput multiple tr={tr} accent={accent} onFiles={files => addFiles(files, addPhotos, 120_000)} onUrl={url => addPhotos([url])} />
+          {isRon && (
+            <label className="flex items-center gap-3 p-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-white/80 cursor-pointer">
+              <input type="checkbox" checked={addsAfter} onChange={e => setAddsAfter(e.target.checked)} className="w-4 h-4 accent-red-600" />
+              {tr('Neue Fotos erst nach geschafftem Einsatz zeigen', 'Show new photos only after the mission is done')}
+            </label>
+          )}
           {photos.length === 0 && <p className="text-sm text-white/50">{tr('Noch keine Fotos. Zieh Bilder einfach hier hinein.', 'No photos yet. Just drop pictures here.')}</p>}
           <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-4">
             {photos.map((photo, index) => (
@@ -226,6 +247,16 @@ export function MapEditorDrawer({ map, isNew = false, baseMap, initialTab = 'cov
                   {photo === draft.image && <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-bold ${accent}`}>{tr('Titelbild', 'Cover')}</span>}
                 </div>
                 <div className="p-3 space-y-2.5">
+                  {isRon && (
+                    <button
+                      type="button"
+                      aria-pressed={index >= before.length}
+                      onClick={() => switchPhoto(photo)}
+                      className={`w-full flex items-center justify-center gap-2 py-2 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${index >= before.length ? 'bg-amber-500/20 border-amber-400/50 text-amber-200' : 'bg-white/5 hover:bg-white/10 border-white/10 text-white/70'}`}
+                    >
+                      {index >= before.length ? <><Lock size={13} /> {tr('Erst nach dem Einsatz', 'After the mission')}</> : <><LockOpen size={13} /> {tr('Immer sichtbar', 'Always visible')}</>}
+                    </button>
+                  )}
                   <input
                     className="w-full bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-white/30 outline-none focus:border-white/40"
                     placeholder={tr('Bildtext', 'Caption')}
@@ -239,12 +270,12 @@ export function MapEditorDrawer({ map, isNew = false, baseMap, initialTab = 'cov
                   />
                   <div className="flex items-center justify-between">
                     <div className="flex gap-1">
-                      <IconButton label={tr('Nach vorne', 'Move forward')} disabled={index === 0} onClick={() => movePhoto(index, -1)}><ChevronLeft size={15} /></IconButton>
-                      <IconButton label={tr('Nach hinten', 'Move back')} disabled={index === photos.length - 1} onClick={() => movePhoto(index, 1)}><ChevronRight size={15} /></IconButton>
+                      <IconButton label={tr('Nach vorne', 'Move forward')} disabled={index === 0 || index === before.length} onClick={() => movePhoto(index, -1)}><ChevronLeft size={15} /></IconButton>
+                      <IconButton label={tr('Nach hinten', 'Move back')} disabled={index === photos.length - 1 || index === before.length - 1} onClick={() => movePhoto(index, 1)}><ChevronRight size={15} /></IconButton>
                     </div>
                     <div className="flex gap-1">
                       <IconButton label={tr('Als Titelbild nehmen', 'Use as cover')} disabled={photo === draft.image} onClick={() => setCover(photo)}><Star size={15} /></IconButton>
-                      <IconButton label={tr('Foto entfernen', 'Remove photo')} onClick={() => set({ screenshots: photos.filter(p => p !== photo) })}><Trash2 size={15} /></IconButton>
+                      <IconButton label={tr('Foto entfernen', 'Remove photo')} onClick={() => removePhoto(photo)}><Trash2 size={15} /></IconButton>
                     </div>
                   </div>
                 </div>

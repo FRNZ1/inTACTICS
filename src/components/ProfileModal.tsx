@@ -1,3 +1,4 @@
+import { SlidingHighlight } from './SlidingHighlight';
 import { appStorage } from '../lib/appStorage';
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -470,7 +471,8 @@ export const ProfileModal = ({
               </div>
             ) : (
               /* SUB-TABS SELECTOR */
-              <div className="flex border-b border-white/5 bg-black/20 p-2 gap-1 shrink-0 overflow-x-auto no-scrollbar">
+              <div className="relative flex border-b border-white/5 bg-black/20 p-2 gap-1 shrink-0 overflow-x-auto no-scrollbar">
+                <SlidingHighlight className="rounded-lg bg-white/10 ring-1 ring-inset ring-white/10" />
                 {[
                   { id: 'stats', label: t('dossier_tab_dossier', 'Dossier'), icon: FileText },
                   { id: 'squads', label: t('dossier_tab_squads', 'Squads'), icon: Users },
@@ -481,9 +483,10 @@ export const ProfileModal = ({
                 ].map(tab => (
                   <button
                     key={tab.id}
+                    data-chosen={activeSubTab === tab.id}
                     onClick={() => { setActiveSubTab(tab.id as any); setSelectedOperator(null); }}
-                    className={`flex-1 flex flex-col md:flex-row items-center justify-center gap-1.5 py-2.5 rounded-lg text-[9px] md:text-[10px] font-black uppercase tracking-wider transition-all relative cursor-pointer ${
-                      activeSubTab === tab.id ? 'bg-white/10 text-white border border-white/10 shadow-inner' : 'text-white/40 hover:text-white hover:bg-white/[0.03]'
+                    className={`flex-1 flex flex-col md:flex-row items-center justify-center gap-1.5 py-2.5 rounded-lg text-[9px] md:text-[10px] font-black uppercase tracking-wider transition-colors duration-200 relative cursor-pointer ${
+                      activeSubTab === tab.id ? 'text-white' : 'text-white/40 hover:text-white'
                     }`}
                   >
                     <tab.icon size={12} className={activeSubTab === tab.id ? "text-blue-400" : ""} />
@@ -499,7 +502,7 @@ export const ProfileModal = ({
             )}
 
             {/* TAB CONTENT HOUSING */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-6 min-h-0">
+            <div key={activeSubTab} className="dossier-tab flex-1 overflow-y-auto [scrollbar-gutter:stable] p-5 space-y-6 min-h-0">
               
               {/* DOSSIER & STATISTICS TAB */}
               {activeSubTab === 'stats' && (

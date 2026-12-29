@@ -18,6 +18,8 @@ import { getPlacePosition, getPlaces, PLACE_NAMES, type Place, type PlaceKind } 
 import { encodePlan, isEmptyPlan, isSamePlan, isTeam, presentOf, TEAMS, type Markers, type Team } from '../../lib/plan';
 import { getFloorLabel, getFloorOrder, hasFixedFloorOrder, renameFloor } from '../../lib/floorNames';
 import { PlanCrop, StairsWindow, type StairsExit } from '../../components/StairsWindow';
+import { SlidingHighlight } from '../../components/SlidingHighlight';
+import { getSecretHint, getSecrets, SECRET_KINDS, type SecretKind } from '../../lib/pubgSecrets';
 import { PlannerShortcuts, redoKeys, undoKeys } from '../../components/PlannerShortcuts';
 import { useLanguage, getLocalizedPoiDesc, getLocalizedEntryPointDesc } from '../../lib/i18n';
 import { showTacticalToast, requestTacticalConfirm } from '../../components/TacticalGlobalToast';
@@ -99,19 +101,21 @@ const LEADER_COLOR = '#06b6d4';
 const OVERLAY_COLORS = ['#22c55e', '#a78bfa', '#f472b6', '#a3e635', '#fb923c'];
 const TEAM_COLORS: Record<Team, string> = { blue: '#3b82f6', red: '#ef4444', gold: '#facc15' };
 const TEAM_NAMES: Record<Team, string> = { blue: 'Blue', red: 'Red', gold: 'Gold' };
-const TEAM_BUTTONS: Record<Team, string> = { blue: 'bg-blue-600 text-white', red: 'bg-red-600 text-white', gold: 'bg-yellow-400 text-black' };
+const TEAM_BUTTONS: Record<Team, string> = { blue: 'bg-blue-600', red: 'bg-red-600', gold: 'bg-yellow-400' };
+const TEAM_TEXT: Record<Team, string> = { blue: 'text-white', red: 'text-white', gold: 'text-black' };
+/** Every symbol keeps its own color for every team. Only the waypoint shows the color of the team, it belongs to the route. */
 const PLANNER_TOOLS = [
-    { key: 'V', id: 'pan', icon: Hand, color: 'text-white', label: 'Pan' },
-    { key: '1', id: 'move', icon: MapPin, color: 'text-green-500', label: 'Set Waypoint' },
-    { key: '2', id: 'breach', icon: Target, color: 'text-red-500', label: 'Breach / Entry' },
-    { key: '3', id: 'hold', icon: Shield, color: 'text-blue-500', label: 'Secure / Hold' },
-    { key: '4', id: 'suspect', icon: Skull, color: 'text-orange-500', label: 'Hostile Contact' },
-    { key: '5', id: 'flashbang', icon: Flame, color: 'text-yellow-400', label: 'Flashbang Deployed' },
-    { key: '6', id: 'door', icon: LogIn, color: 'text-purple-400', label: 'Breach / Clear Door' },
-    { key: '7', id: 'sniper', icon: Eye, color: 'text-cyan-400', label: 'Sniper Overwatch' },
-    { key: '8', id: 'heal', icon: HeartPulse, color: 'text-pink-500', label: 'Medic / First Aid' },
-    { key: '9', id: 'smoke', icon: Wind, color: 'text-neutral-300', label: 'Smoke Deployed' },
-    { key: '0', id: 'shield_riot', icon: ShieldAlert, color: 'text-amber-500', label: 'Riot Shield Cover' }
+    { key: 'V', id: 'pan', icon: Hand, color: '#ffffff', label: 'Pan' },
+    { key: '1', id: 'move', icon: MapPin, color: '', label: 'Set Waypoint' },
+    { key: '2', id: 'breach', icon: Target, color: '#ef4444', label: 'Breach / Entry' },
+    { key: '3', id: 'hold', icon: Shield, color: '#60a5fa', label: 'Secure / Hold' },
+    { key: '4', id: 'suspect', icon: Skull, color: '#f97316', label: 'Hostile Contact' },
+    { key: '5', id: 'flashbang', icon: Flame, color: '#fde047', label: 'Flashbang Deployed' },
+    { key: '6', id: 'door', icon: LogIn, color: '#c084fc', label: 'Breach / Clear Door' },
+    { key: '7', id: 'sniper', icon: Eye, color: '#22d3ee', label: 'Sniper Overwatch' },
+    { key: '8', id: 'heal', icon: HeartPulse, color: '#f472b6', label: 'Medic / First Aid' },
+    { key: '9', id: 'smoke', icon: Wind, color: '#d4d4d4', label: 'Smoke Deployed' },
+    { key: '0', id: 'shield_riot', icon: ShieldAlert, color: '#34d399', label: 'Riot Shield Cover' }
 ];
 
 const NO_MARKERS: Markers = {};
@@ -424,6 +428,12 @@ export const TacticalBlueprint = ({
     
     // Quick floor objects layer visibility state (default enabled for tactical awareness)
     const [showFloorObjects, setShowFloorObjects] = useState<boolean>(false);
+    /** Hidden places on PUBG maps. Nothing is shown until the player asks for it. */
+    const [shownSecrets, setShownSecrets] = useState<SecretKind[]>([]);
+    const secrets = getSecrets(map?.id);
+    const secretKinds = (Object.keys(SECRET_KINDS) as SecretKind[]).filter(kind => secrets.some(secret => secret.kind === kind));
+    const secretHint = getSecretHint(map?.id);
+    useEffect(() => setShownSecrets([]), [map?.id]);
     
     // Core Route state (synced with Squad context)
     const [markersData, setMarkersData] = useState<Markers>(NO_MARKERS);
@@ -1263,20 +1273,9 @@ export const TacticalBlueprint = ({
     const getTeamHex = (team: Team) => TEAM_COLORS[team];
 
     const renderMarkerIcon = (type, team: Team) => {
-        const colorClass = '';
-        const styleObj = { color: type === 'suspect' ? '#f97316' : getTeamHex(team) };
-        switch (type) {
-            case 'breach': return <Target size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'suspect': return <Skull size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'hold': return <Shield size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'flashbang': return <Flame size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'door': return <LogIn size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'sniper': return <Eye size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'heal': return <HeartPulse size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'smoke': return <Wind size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'shield_riot': return <ShieldAlert size={20} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-            case 'move': default: return <MapPin size={24} className={`${colorClass} drop-shadow-md`} style={styleObj} />;
-        }
+        const tool = PLANNER_TOOLS.find(entry => entry.id === type && type !== 'move');
+        if (!tool) return <MapPin size={24} className="drop-shadow-md" style={{ color: getTeamHex(team) }} />;
+        return <tool.icon size={15} strokeWidth={2.5} style={{ color: tool.color }} />;
     };
 
     // --- VECTOR DRAWINGS (WITH STROKE PROTECTION & MULTI-USER MARKERS) ---
@@ -1357,15 +1356,17 @@ export const TacticalBlueprint = ({
                     }}
                     title={author ? `${author}, Team ${TEAM_NAMES[team]}` : say('Doppelklick zum Entfernen, Ziehen zum Bewegen', 'Double-click to remove, drag to move')}
                 >
-                    {!author && renderMarkerIcon(m.type, team)}
+                    {!author && (isPin
+                        ? renderMarkerIcon(m.type, team)
+                        : <div data-plan-marker={m.type} className="flex items-center justify-center w-6 h-6 rounded-full border-2 bg-zinc-950/90 shadow-md" style={{ borderColor: getTeamHex(team) }}>{renderMarkerIcon(m.type, team)}</div>)}
                     {author && (m.type === 'move'
                         ? <div data-plan-marker className="w-3 h-3 rounded-full border-2 shadow" style={{ backgroundColor: getTeamHex(team), borderColor: customColorHex }} />
-                        : <div data-plan-marker className="p-[3px] rounded-full border bg-black/60 [&>svg]:w-3 [&>svg]:h-3" style={{ borderColor: customColorHex }}>{renderMarkerIcon(m.type, team)}</div>)}
+                        : <div data-plan-marker className="p-[3px] rounded-full border bg-zinc-950/90 [&>svg]:w-3 [&>svg]:h-3" style={{ borderColor: customColorHex }}>{renderMarkerIcon(m.type, team)}</div>)}
                     {author && mIdx === labelIndex && (
                         <span className="absolute left-1/2 bottom-full mb-0.5 -translate-x-1/2 px-1 rounded text-[9px] leading-[14px] font-bold text-black whitespace-nowrap max-w-24 truncate" style={{ backgroundColor: customColorHex }}>{author}</span>
                     )}
-                    {/* Contacts are orange for every team, so a dot tells which team marked them. */}
-                    {m.type === 'suspect' && <span className={`absolute rounded-full border border-black ${author ? '-bottom-px -left-px w-2 h-2' : '-bottom-0.5 -left-0.5 w-2.5 h-2.5'}`} style={{ backgroundColor: getTeamHex(team) }} />}
+                    {/* The ring stands for the player here, so a dot tells the team. */}
+                    {author && m.type !== 'move' && <span className="absolute rounded-full border border-black -bottom-px -left-px w-2 h-2" style={{ backgroundColor: getTeamHex(team) }} />}
                 </div>
             );
         });
@@ -1461,6 +1462,23 @@ export const TacticalBlueprint = ({
         return ep?.previewImage
             ? <Img src={ep.previewImage} className={`${className} object-cover`} alt={ep.name} />
             : <span className={`${className} flex items-center justify-center text-white/20`}><Flag size={28} /></span>;
+    };
+    const renderSecretToggle = (kind: SecretKind) => {
+        const { icon: SecretIcon, color, de, en } = SECRET_KINDS[kind];
+        const isShown = shownSecrets.includes(kind);
+        return (
+            <button
+                key={kind}
+                type="button"
+                data-secret-toggle={kind}
+                aria-pressed={isShown}
+                onClick={() => setShownSecrets(previous => isShown ? previous.filter(entry => entry !== kind) : [...previous, kind])}
+                className={`shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-bold transition-colors duration-200 cursor-pointer ${isShown ? 'bg-white text-black border-white' : 'bg-white/5 hover:bg-white/10 border-white/10 text-white/80'}`}
+            >
+                <span className="w-4 h-4 rounded-full flex items-center justify-center text-black" style={{ backgroundColor: color }}><SecretIcon size={10} strokeWidth={2.75} /></span>
+                {language === 'de' ? de : en} ({secrets.filter(secret => secret.kind === kind).length})
+            </button>
+        );
     };
     const takeStairs = (exit: StairsExit, isPlanner: boolean) => {
         setOpenStairs(null);
@@ -2217,6 +2235,22 @@ export const TacticalBlueprint = ({
                             {TEAMS.map(team => <g key={team}>{renderTeamLines(team, floorData[team].present, undefined, 'personal')}</g>)}
                         </svg>
 
+                        {secrets.filter(secret => shownSecrets.includes(secret.kind)).map(secret => {
+                            const { icon: SecretIcon, color, de, en } = SECRET_KINDS[secret.kind];
+                            const label = language === 'de' ? de : en;
+                            return (
+                                <div
+                                    key={`${secret.kind}-${secret.x}-${secret.y}`}
+                                    data-secret={secret.kind}
+                                    title={label}
+                                    className={`absolute z-40 flex items-center justify-center w-5 h-5 rounded-full border-2 border-white shadow-md text-black ${interactive && activeTool !== 'pan' ? 'pointer-events-none' : 'pointer-events-auto'}`}
+                                    style={{ left: `${secret.x}%`, top: `${secret.y}%`, backgroundColor: color, transform: 'translate(-50%, -50%) scale(var(--marker-scale, 1))' }}
+                                >
+                                    <SecretIcon size={11} strokeWidth={2.75} aria-label={label} />
+                                </div>
+                            );
+                        })}
+
                         {/* Stairs and further places. Small, so that they do not cover the plan. */}
                         {places.filter((place) => place.floor === activeFloor && (showFloorObjects || place.exits)).map((place) => {
                             const point = getPlacePosition(place, planView);
@@ -2679,6 +2713,14 @@ export const TacticalBlueprint = ({
                 </div>
             )}
 
+            {secrets.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 bg-black/60 border border-white/10 rounded-2xl p-3">
+                    <span className="w-full sm:w-auto sm:mr-2 text-xs font-black text-white">{language === 'de' ? 'Geheime Orte' : 'Hidden places'}</span>
+                    {secretKinds.map(renderSecretToggle)}
+                    {secretHint && <p className="w-full text-xs leading-relaxed text-white/60">{language === 'de' ? secretHint.de : secretHint.en}</p>}
+                </div>
+            )}
+
             {/* Quick Floor Objects Bar - Collapsible Object Layer */}
             {!showFloorObjects ? (
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-black/60 border border-white/10 rounded-2xl p-2.5 sm:p-3 shadow-lg">
@@ -2967,17 +3009,26 @@ export const TacticalBlueprint = ({
                             </button>
                         </div>
 
+                        {secrets.length > 0 && (
+                            <>
+                                <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
+                                {secretKinds.map(renderSecretToggle)}
+                            </>
+                        )}
+
                         {!(isSuperadmin && isTacticalStopped) && (
                             <>
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
 
-                                <div className="flex bg-black/50 rounded-lg p-1 border border-white/10 shrink-0">
+                                <div className="relative flex bg-black/50 rounded-lg p-1 border border-white/10 shrink-0">
+                                    <SlidingHighlight className={`rounded-md transition-colors ${TEAM_BUTTONS[activeTeam]}`} />
                                     {TEAMS.map(team => (
                                         <button
                                             key={team}
+                                            data-chosen={activeTeam === team}
                                             onClick={() => chooseTeam(team)}
                                             aria-pressed={activeTeam === team}
-                                            className={`px-3 py-1 text-[10px] font-black uppercase rounded-md transition-colors ${activeTeam === team ? TEAM_BUTTONS[team] : 'text-white/40 hover:text-white'}`}
+                                            className={`relative px-3 py-1 text-[10px] font-black uppercase rounded-md transition-colors duration-200 ${activeTeam === team ? TEAM_TEXT[team] : 'text-white/40 hover:text-white'}`}
                                             title={`${team === 'gold' ? say('Gold: gesamtes Team', 'Gold: entire team') : `Team ${TEAM_NAMES[team]}`} (${team[0].toUpperCase()})`}
                                         >
                                             {TEAM_NAMES[team]}
@@ -3059,16 +3110,21 @@ export const TacticalBlueprint = ({
                             <>
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
 
-                                {PLANNER_TOOLS.map(m => (
-                                    <button
-                                        key={m.id}
-                                        onClick={() => setActiveTool(m.id)}
-                                        className={`flex items-center shrink-0 p-2.5 rounded-lg transition-all ${activeTool === m.id ? 'bg-white/15 border border-white/10 shadow-inner' : 'hover:bg-white/5'}`}
-                                        title={`${m.label} (${m.key})`}
-                                    >
-                                        <m.icon size={16} className={m.color} />
-                                    </button>
-                                ))}
+                                <div className="relative flex shrink-0">
+                                    <SlidingHighlight className="rounded-lg bg-white/15 ring-1 ring-inset ring-white/20" />
+                                    {PLANNER_TOOLS.map(m => (
+                                        <button
+                                            key={m.id}
+                                            data-chosen={activeTool === m.id}
+                                            aria-pressed={activeTool === m.id}
+                                            onClick={() => setActiveTool(m.id)}
+                                            className={`relative flex items-center shrink-0 p-2.5 rounded-lg transition-opacity duration-200 ${activeTool === m.id ? '' : 'opacity-65 hover:opacity-100'}`}
+                                            title={`${m.label} (${m.key})`}
+                                        >
+                                            <m.icon size={16} className="transition-colors duration-200" style={{ color: m.color || getTeamHex(activeTeam) }} />
+                                        </button>
+                                    ))}
+                                </div>
 
                                 <div className="h-6 w-px bg-white/10 mx-1 shrink-0" />
 

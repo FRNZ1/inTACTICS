@@ -128,10 +128,6 @@ const PHOTOS: Record<string, { url: string; de: string; en: string }[]> = {
   ]
 };
 
-const URLS = new Set(Object.values(PHOTOS).flat().map(photo => photo.url));
-/** They show the inside of the mission, so they appear only after its outcome was saved. */
-export const isAfterMission = (url: string) => URLS.has(url);
-
 export const WARRANTS_PHOTOS = [
   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5669760/ee7c097ac43259809cf06d07db27b6628d42022d/ss_ee7c097ac43259809cf06d07db27b6628d42022d.1920x1080.jpg",
   "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/5669760/4a48950b35252af1f382cf19af152cd55af91703/ss_4a48950b35252af1f382cf19af152cd55af91703.1920x1080.jpg",
@@ -139,8 +135,9 @@ export const WARRANTS_PHOTOS = [
 ];
 
 /**
- * Adds them to a mission, also if it was saved in the browser or the cloud before.
- * The mark on the first floor keeps pictures away that the Superadmin removed.
+ * Adds them to a mission, also if it was saved in the browser or the cloud before. They show the inside of
+ * the mission, so they go to `media`: photos that wait until its outcome is saved.
+ * The mark on the first floor keeps pictures away that the Superadmin removed or moved.
  */
 export function addSteamPhotos(map: any) {
   const [firstFloor, ...floors] = map.blueprints || [];
@@ -149,10 +146,14 @@ export function addSteamPhotos(map: any) {
   // The cloud does not store labels, so they are always added.
   const labels = Object.fromEntries(photos.map(({ url, de, en }) => [url, { de, en }]));
   const labeled = { ...map, screenshotLabels: { ...labels, ...(map.screenshotLabels || {}) } };
-  if (firstFloor.steamPhotos) return labeled;
+  if (firstFloor.steamPhotos === 2) return labeled;
+  const saved: string[] = map.screenshots || [];
+  // Maps saved with the first version (`true`) still have them among the other photos.
+  const added = photos.map(photo => photo.url).filter(url => !firstFloor.steamPhotos || saved.includes(url));
   return {
     ...labeled,
-    blueprints: [{ ...firstFloor, steamPhotos: true }, ...floors],
-    screenshots: [...new Set([...(map.screenshots || []), ...photos.map(photo => photo.url)])],
+    blueprints: [{ ...firstFloor, steamPhotos: 2 }, ...floors],
+    screenshots: saved.filter(url => !added.includes(url)),
+    media: [...new Set([...(map.media || []), ...added])],
   };
 }

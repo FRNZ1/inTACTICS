@@ -46,7 +46,7 @@ import {
 // --- DATA & CONSTANTS ---
 import { RON_MAPS } from "./data/Maps/ron_maps.js";
 import { arrangePlans } from "./lib/planLayout";
-import { addSteamPhotos, isAfterMission } from "./lib/steamPhotos";
+import { addSteamPhotos } from "./lib/steamPhotos";
 import { AmbientGlow } from "./components/AmbientGlow";
 import { MapPageTop } from "./components/MapPageTop";
 import { IntelPhoto } from "./components/IntelPhoto";
@@ -248,7 +248,7 @@ const GlobalSearchBar: React.FC<GlobalSearchBarProps> = ({ searchQuery, setSearc
 // Helper function to return beautiful high-resolution vertical/horizontal screenshots for each map
 const getMapScreenshots = (map: any) => {
   const floors = (map.blueprints || []).map((bp: any) => bp.url);
-  const shots = [map.image, ...(map.screenshots || []).filter((url: string) => !isSpoiler(url) && !isAfterMission(url)), ...(map.game === 'pubg' ? floors : [])].filter(Boolean);
+  const shots = [map.image, ...(map.screenshots || []).filter((url: string) => !isSpoiler(url)), ...(map.game === 'pubg' ? floors : [])].filter(Boolean);
   const unique = Array.from(new Set(shots)) as string[];
   // Overview cards show a few photos only, the dossier has all of them (the wiki limits mass requests).
   return map.game === 'ron' ? unique.slice(0, 4) : unique;
@@ -1822,9 +1822,9 @@ export default function App() {
   // Progression States
   const [mapProgress, setMapProgress] = useState<any>({});
   /** Photos of a map that may be shown now. Some wait until the outcome is saved. */
-  const getPhotos = (map: any): string[] => (map.screenshots || []).filter((url: string) => mapProgress[map.id] || !isAfterMission(url));
+  const getPhotos = (map: any): string[] => [...(map.screenshots || []), ...(mapProgress[map.id] ? map.media || [] : [])];
   const renderWaitingPhotos = (map: any) => {
-    const count = (map.screenshots || []).length - getPhotos(map).length;
+    const count = mapProgress[map.id] ? 0 : (map.media || []).length;
     if (!count) return null;
     return (
       <p className="mt-2 flex items-center gap-2 text-xs font-medium not-italic normal-case tracking-normal text-white/60">
@@ -3689,7 +3689,7 @@ export default function App() {
             <MissionCaseFile caseFile={selectedMap.caseFile} language={language} compact />
 
             {/* Mobile Intel Footage (Screenshots) - Rendered Above Tactical Blueprint */}
-            {(selectedMap.screenshots?.length > 0 || isSuperadmin) && (
+            {(selectedMap.screenshots?.length > 0 || selectedMap.media?.length > 0 || isSuperadmin) && (
               <div className="space-y-3">
                 <h3 className="text-lg font-black uppercase italic tracking-tighter border-l-4 border-red-600 pl-3 text-white flex justify-between items-center">
                   <span>Intel Footage</span>
@@ -3835,7 +3835,7 @@ export default function App() {
                 </button>
               </GlassCard>
               }
-              heading={(selectedMap.screenshots?.length > 0 || isSuperadmin) && (
+              heading={(selectedMap.screenshots?.length > 0 || selectedMap.media?.length > 0 || isSuperadmin) && (
                 <>
                    <h3 className="text-xl font-black uppercase italic tracking-tighter border-l-4 border-red-600 pl-4 flex justify-between items-center">
                      <span>Intel Footage</span>

@@ -25,3 +25,9 @@
 [data-tilt]:active {
   scale: 0.985;
 }
+
+/* Contents of a dossier tab: a short fade, the frame around it stays still. */
+.dossier-tab { animation: dossier-tab 160ms ease-out; }
+.dossier-tab > .animate-fadeIn { animation: none; }
+@keyframes dossier-tab { from { opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .dossier-tab { animation: none; } }

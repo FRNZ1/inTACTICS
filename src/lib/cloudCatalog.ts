@@ -295,9 +295,10 @@ async function compressMapAssets(mapPayload: Record<string, any>) {
       }
     }
   }
-  if (Array.isArray(mapPayload.screenshots)) {
-    mapPayload.screenshots = await Promise.all(
-      mapPayload.screenshots.map((s: string) =>
+  for (const field of ['screenshots', 'media']) {
+    if (!Array.isArray(mapPayload[field])) continue;
+    mapPayload[field] = await Promise.all(
+      mapPayload[field].map((s: string) =>
         typeof s === 'string' && s.startsWith('data:image/')
           ? compressDataUrlIfNeeded(s, 140_000)
           : s
